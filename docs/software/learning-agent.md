@@ -1,5 +1,7 @@
 # 学习进度持久化与 DeepSeek 分析
 
+> 2026-12-01实施顺序：钱俊负责前测，郑仲佑负责后测与画像，黄云舒负责学习内容生成，周子涵接通AI助手。当前全部功能先不接上下文记忆；文中长期记忆、MemoryPort、Mem0及历史摘要注入均为后续方案，仅由管佳欣在登录注册和RAG迁移完成后建设并统一接入。当前可使用本次请求/课程/作答及显式业务快照，业务数据照常持久化；记忆不作为模块开工或验收依赖。最终汇总由管佳欣负责，详见[分工计划](../mgmt/iteration-01-plan.md)。
+
 > 当前前测、全部单元、后测与证据画像已由后端统一提供，操作以[完整学习链路](server-unit-demo.md)为准。本文的 AI 分析仅针对当前八题前测。
 
 ## 运行和配置
@@ -22,7 +24,7 @@ DEEPSEEK_TIMEOUT=45
 
 ## 保存什么
 
-登录用户的以下内容暂时保存在 `local-data/learning.json`（可通过 `OWL_LEARNING_FILE` 单独配置）；账号迁入 PostgreSQL 后通过保留的用户 UUID 关联：
+登录用户的以下内容暂时保存在 `local-data/learning.json`（可通过 `OWL_LEARNING_FILE` 单独配置）；通过保留的用户UUID关联当前账号存储；MongoDB目标迁移后使用learning_progress/submissions/diagnoses等集合，按[迁移计划](mongodb-integration-plan.md)保留分析来源与版本：
 
 - 当前流程阶段与题目位置；已提交答案、当前选择及提交状态。
 - 前测结果由答案重算，浏览器不能向分析接口指定任意成绩。

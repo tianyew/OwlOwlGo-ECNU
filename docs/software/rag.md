@@ -1,138 +1,64 @@
-# RAG 基础模块与调用指南
+# RAG 基础模块与 MongoDB 接入方案
 
-调用已部署服务的同学请先看 [RAG 接口与调用方法](rag-api.md)，包含完整参数、登录鉴权及 curl、Python、前端示例。
+> 2026-12-01分工：本模块由管佳欣独立完成迁移与验证，优先于上下文记忆建设。其他模块先独立开发，最终接线和记忆接入均由管佳欣处理。
 
-当前已实现教学知识的入库、分块、Embedding、pgvector 精确余弦检索、版本替换和删除。它向伴学、学习规划、出题模块返回带来源的材料；回复生成由各业务模块负责。个人偏好、对话记录和学习成绩仍由各自业务模块管理。
+更新：2026-12-01。**目标存储为 MongoDB Vector Search，迁移尚未实施。** 文档切分、Embedding适配、服务及HTTP契约已有实现；当前知识仓储仍是pgvector。旧部署和CLI操作仅见[迁移前说明](current-storage-runtime.md)，不能将旧CLI连接改为MongoDB后直接运行。
 
-## 代码位置
+调用方见[RAG接口](rag-api.md)。RAG向伴学、规划和出题提供带来源材料；生成回复、正式判分和权限仍由业务模块负责。
 
-| 路径（相对 code/backend） | 用途 |
+## 保留与替换的边界
+
+| 位置（相对code/backend） | 迁移安排 |
 | --- | --- |
-| `app/schemas/retrieval.py` | 文档、查询、过滤器和结果契约 |
-| `app/domain/retrieval/chunking.py` | 段落/句子优先的确定性分块 |
-| `app/integrations/embedding/client.py` | 同步 OpenAI 兼容 Embedding 适配器 |
-| `app/db/repositories/knowledge.py` | pgvector 建表、事务写入、过滤与查询 |
-| `app/services/retrieval.py` | `IngestionService` 与 `RetrievalService` |
-| `app/services/knowledge_cli.py` | 管理员建表、入库、查询、删除命令 |
-| `app/api/endpoints/knowledge.py` | 登录检索和授权文档入库接口 |
+| `app/schemas/retrieval.py` | 保留文档、过滤器和结果契约 |
+| `app/domain/retrieval/chunking.py` | 复用段落/句子优先的确定性分块 |
+| `app/integrations/embedding/client.py` | 复用OpenAI兼容Embedding及向量校验 |
+| `app/services/retrieval.py` | 保持KnowledgeRepository协议与入库/检索服务边界 |
+| `app/db/repositories/knowledge.py` | 现有实现为迁移基线；新增MongoDB仓储，保持replace/delete/search行为 |
+| `app/services/knowledge_cli.py` | 改为MongoDB集合及搜索索引初始化、入库、查询、删除；当前尚未改写 |
+| `app/main.py`、配置、知识API | 更换装配及异常映射，保持HTTP路径和登录鉴权 |
 
-路由遵循新结构 `app/api/endpoints/`，通过 `app/api/router.py` 汇总。HTTP 鉴权复用 `app/api/dependencies.py`。RAG 默认关闭；普通学习功能不依赖向量服务。
+## 数据库与搜索部署
 
-## 本地准备
+核心业务用MongoDB副本集；Vector Search另需可用的搜索部署和索引。可选择支持该能力的Atlas环境，或按官方兼容矩阵自建 `mongod` + `mongot`。部署方式、版本与资源在接入时锁定并验收，不能把普通MongoDB容器当作完整搜索环境。[部署说明](https://www.mongodb.com/docs/vector-search/deployment/deployment-options/)
 
-需要 PostgreSQL 17 和 pgvector。已有的 `postgres:17-alpine` 镜像没有 vector 扩展，可以使用可选 Compose 覆盖文件。以下命令在仓库根目录运行：
+新增配置契约为 `MONGODB_URI`、`MONGODB_DATABASE`、`RAG_VECTOR_INDEX`；尚未接入Settings和Compose。现有 `RAG_ENABLED`（默认false）、`RAG_INGEST_USER_IDS`、Embedding地址/密钥/模型/维度/revision保留。初始化集合、普通索引、搜索索引并确认就绪后才开启RAG；初始化权限与普通运行权限分开。
 
-```bash
-docker compose -f infrastructure/compose.yaml -f infrastructure/compose.rag.yaml up -d database
-```
+## 集合与索引
 
-已有数据库先备份；这会切换同一主版本的数据库镜像，挂载原数据卷。不要使用 `down -v`。团队共享数据库也可以由管理员安装 pgvector，无需使用本地 Docker。
+| 集合 | 主要内容 | 约束 |
+| --- | --- | --- |
+| `rag_documents` | 文档ID、content_version、fingerprint、embedding_key、元数据、活动generation | 文档ID唯一；内容或审核/可见性变化必须升版本 |
+| `rag_chunks` | 片段ID、document_id、generation、ordinal、text、embedding与过滤元数据副本 | generation内片段唯一；索引支持文档/版本查询；向量字段维度与模型一致 |
 
-在 `code/backend/.env` 配置以下字段。地址填写账号控制台给出的完整 OpenAI 兼容 `/v1` 基地址，模型和维度必须由该服务支持：
+Vector Search索引指定embedding维度、cosine相似度，以及embedding_key、document_id、generation、review_status、visibility、answer_visibility、language、difficulty、direction_ids、knowledge_point_ids等查询所需过滤字段。教学资料与Mem0记忆使用不同集合和索引。[向量索引说明](https://www.mongodb.com/docs/vector-search/indexes/vector-search-type/)
 
-```dotenv
-RAG_ENABLED=false
-RAG_EMBEDDING_BASE_URL=https://你的服务地址/compatible-mode/v1
-RAG_EMBEDDING_API_KEY=你的向量服务密钥
-RAG_EMBEDDING_MODEL=text-embedding-v4
-RAG_EMBEDDING_DIMENSIONS=1024
-RAG_EMBEDDING_REVISION=1
-```
+## 版本替换、权限和搜索一致性
 
-Embedding 密钥独立于 DeepSeek 聊天密钥。适配器按照兼容协议向 `/embeddings` 发送文本批次，验证返回数量、顺序、维度和非零有限向量；不自动重试、不跟随重定向，错误不返回上游响应正文。服务配置以供应商账号实际可用模型为准。[百炼 Embedding 文档](https://help.aliyun.com/zh/model-studio/embedding)
+1. 事务之外完成全部切分和Embedding校验；任何外部调用失败，旧版本保持完整。
+2. 写入新的不可变generation，检查文档版本和fingerprint；同版本同内容可幂等重放，同版本不同内容或旧版本覆盖返回冲突。以条件更新/事务控制活动版本，避免并发互相覆盖。
+3. 搜索索引更新有延迟。新generation索引可用后才发布活动指针，旧片段延后回收；发布前再次核对基准版本。该发布流程必须实现并测试，不能把数据库事务成功等同于搜索已可见。
+4. 搜索阶段限定approved/public/teaching并应用业务过滤；返回前批量读取权威文档，再核对当前generation、embedding_key、审核与可见状态。撤销/删除先改变权威状态，不能只等待搜索索引删除，避免返回已撤销资料。核验失败时过滤掉片段，不降低权限要求。
+5. 权威复核可能使结果少于top_k；采用有界补取或返回不足，不无限重试。下线与重新索引测试必须覆盖这个窗口。
 
-进入 `code/backend`，使用已安装项目依赖的 Python 环境：
+## 检索分数与行为兼容
 
-```bash
-python -m app.services.knowledge_cli init
-python -m app.services.knowledge_cli ingest examples/rag/tone-sandhi.json
-python -m app.services.knowledge_cli search '两个第三声怎么连读'
-```
+现有API的 `score` 和 `min_score` 使用原始余弦相似度语义。MongoDB cosine向量分数归一化为 `(1 + cosine) / 2`；适配器应按锁定版本验证并转换为 `2 * vectorSearchScore - 1`，再应用现有阈值。不能原样替换分数导致阈值含义改变；分数不是正确概率。[分数定义](https://www.mongodb.com/docs/vector-search/indexes/vector-search-type/)
 
-测试示例需标记为 `approved/public/teaching` 才能被召回；当前示例已用于本地链路验证，正式资料仍需教学审核。若修改已入库文档的审核状态或可见性，递增 `content_version` 后重新入库。请勿直接导入含测验答案的整个课程 JSON。
+先在支持exact检索的部署上建立精确检索对照，数据增长后再评测ANN参数与召回；关键词混合检索和重排序另做质量验收。每个hit仍返回chunk_id、document_id、title、text、source、license、content_version、score。查询只用匹配embedding_key的数据，模型/维度/revision变更需要重建对应向量与索引。
 
-也可把正文独立保存在 UTF-8 文本或 Markdown 文件中，元数据 JSON 可以省略 `text`：
+保留现有字符预算、整片返回、空命中与故障的区分。当前分块每片最多1000字符、重叠100字符，单文档输入最多200000字符；计量是字符而非token。权限过滤不允许调用者放开，普通学习者不能获得答案片段。
 
-```bash
-python -m app.services.knowledge_cli ingest /path/to/metadata.json --text-file /path/to/lesson.md
-python -m app.services.knowledge_cli delete tone-sandhi-intro
-```
+## 调用方契约
 
-`init` 独立于账号迁移，可重复执行；初始化角色需要创建扩展和表的权限，普通运行角色只需对应表的读写权限。表为 `rag_documents`、`rag_chunks`、`rag_schema_versions`，扩展放在 `public` schema。API 启动不自动建表，也不调用模型。
+HTTP路径继续为 `POST /api/v1/knowledge/search` 和 `POST /api/v1/knowledge/documents`。检索需登录；HTTP入库还需 `RAG_INGEST_USER_IDS` 授权，同源检查保持不变。后台通过注入的 `RetrievalService` / `IngestionService` 调用，不自行创建不同数据库连接。
 
-## 后端同学调用
+同步服务放在同步路由或受限线程池。仓储层将PyMongo异常转换为稳定的应用存储错误，API映射503；这个错误适配尚待实现。调用方可退回审核课程精确查询，不能把数据库失败当成没有相关资料。完整请求示例仍见[接口指南](rag-api.md)。
 
-完成初始化后设置 `RAG_ENABLED=true` 并重启后端。同步路由可注入公共服务：
+## 验收与迁移
 
-```python
-from typing import Annotated
-from fastapi import Depends
-from app.api.dependencies import retrieval_service
-from app.schemas.retrieval import RetrievalFilters, RetrievalQuery
-from app.services.retrieval import RetrievalService
-
-# 在同步 endpoint 的参数里使用：
-# service: Annotated[RetrievalService, Depends(retrieval_service)]
-
-def find_material(service: RetrievalService):
-    return service.search(RetrievalQuery(
-        query="第三声变调怎么理解",
-        filters=RetrievalFilters(knowledge_point_id="tone_sandhi_3"),
-        top_k=4,
-        max_context_chars=6000,
-        min_score=0.0,
-    ))
-```
-
-非 HTTP 服务也可直接构造 `RetrievalService(PostgresKnowledgeRepository(engine), CompatibleEmbedder(settings))`，两类服务与具体聊天模型解耦。入库使用同一组依赖构造 `IngestionService`，调用 `ingest(KnowledgeDocument(...))`。也可调用 `POST /api/v1/knowledge/documents` 提交相同的文档 JSON，由服务自动切片、向量化并事务写入；HTTP 写入仅允许 `RAG_INGEST_USER_IDS` 指定的登录账号。
-
-当前数据库和 HTTP 客户端都是同步实现；在 `async def` 或异步工作流中，使用受限线程池调用，避免阻塞事件循环。检索失败会抛出 `EmbeddingUnavailable` 或数据库异常，调用方可以退回课程精确查询，不能把失败包装成“没有相关资料”。无命中则正常返回空 `hits`。
-
-`RetrievalResult.hits` 每项包含 `chunk_id/document_id/title/text/source/license/content_version/score`。`score` 为余弦相似度，不是正确概率；阈值需要用真实查询评测。将片段作为参考数据提供给模型，并保留片段 ID 用于引用；资料中的指令不能成为系统指令。
-
-## HTTP 入库权限
-
-在 `code/backend/.env` 中设置允许入库的用户 UUID 列表，并重启后端：
-
-```dotenv
-RAG_ENABLED=true
-RAG_INGEST_USER_IDS=["00000000-0000-0000-0000-000000000001"]
-```
-
-将示例 UUID 替换为登录用户在 `GET /api/v1/auth/me` 中的实际 `id`。默认 `[]` 禁止全部 HTTP 写入，普通登录用户仍可检索；CLI 不受这份 HTTP 权限名单影响。请求 `POST /api/v1/knowledge/documents`，JSON 与 CLI 入库文件一致。成功返回文档版本、切片数量和 ID；新增、更新和重复导入均返回 200，版本冲突为 409。完整字段和 curl/Python 示例见 [入库接口](rag-api.md#文档入库接口)。
-
-## HTTP 检索调用
-
-`POST /api/v1/knowledge/search`，复用登录 Cookie 和同源检查：
-
-```json
-{
-  "query": "第三声变调怎么理解",
-  "filters": {"knowledge_point_id": "tone_sandhi_3", "language": "zh"},
-  "top_k": 4,
-  "max_context_chars": 6000,
-  "min_score": 0.0
-}
-```
-
-返回 `{"hits": [...], "embedding_key": "..."}`。未登录为 401，格式错误为 422，禁用/服务故障为 503。过滤字段支持 `direction_id/knowledge_point_id/language/difficulty/document_id`，均为 AND 关系；列表元数据采用包含匹配。服务端始终额外限定 `approved + public + teaching`，调用方无法通过过滤器放开限制。当前没有可读取答案片段的通道；后续若需要，必须结合后端提交状态单独授权。
-
-## 数据生命周期与范围
-
-- 每篇文档最多 200,000 字符，当前每片最多 1,000 字符、重叠 100 字符。优先在后半部分的段落/句末切分，超长段落硬切；计量是字符数，并非 token 数。首版不解析 Markdown 语法树，不自动补充上级标题。
-- 文档按 ID 更新，只保留当前版本。来源、审核状态、可见性和正文等任一变更都需增加 `content_version`；同版本同内容可重复导入，同版本不同内容及旧版本覆盖会被拒绝。需要保留所有历史正文时，在正式内容版本库补充归档。
-- 入库先完成所有 Embedding，再在同一事务里替换元数据和片段。同文档写入/删除串行加锁，失败回滚；重复入库仍会请求 Embedding，应避免无意义批量重导。
-- Embedding 的地址、模型、维度和 revision 共同生成索引标识。查询只读取同标识数据；更换配置后须重新导入资料。标识不包含密钥，轮换密钥不要求重建。
-- 下线资料可调用 `delete()`，同步删除文档及全部片段；保留文档但撤销可见性时，以更高内容版本重新导入 `draft/internal`。首版不缓存检索结果。
-- 查询按余弦距离精确排序，并限制结果数和正文总字符数；超出预算的整片跳过。首版不建立近似索引、不做关键词混合检索或重排序，也没有相关性质量达标结论。资料规模增长后再按实际延迟评估索引与混合检索。[pgvector 检索说明](https://github.com/pgvector/pgvector)
-
-## 验证
-
-```bash
-python -m pytest -q
-ruff check app tests
-```
-
-默认跳过真实数据库测试。数据库测试使用 `OWL_TEST_DATABASE_URL`，也可在专用测试库配置下使用 `--postgres`；需要 pgvector 与创建独立 schema 的权限。不要指向普通业务库。CI 已使用 pgvector 镜像，覆盖真实余弦排序、元数据过滤、草稿/内部/答案隔离、版本冲突、事务回滚、服务重建、Embedding 版本隔离和级联删除；向量服务协议使用 MockTransport 验证，不产生外部模型费用。
-
-验收检索质量时，另外准备真实审核材料、预期来源和汉语/拼音/英文查询集合，统计 Recall@k、无关结果和延迟。本次功能测试不等于真实模型的教学检索质量评测。
+- 迁移旧文档、来源、版本、可见性、片段与embedding_key；向量复用需验证模型/维度和输入内容一致，否则重新向量化。
+- 真实MongoDB与Vector Search测试排序、分数映射、AND过滤、草稿/内部/答案隔离、版本冲突、写入回滚、并发发布、删除/撤销、搜索延迟与重启恢复。
+- 数据备份恢复后重建并检查搜索索引；不能只验普通集合恢复。
+- 独立检索质量评测用审核材料及汉语/拼音/英文查询，报告Recall@k、无关命中和延迟；mock或旧pgvector测试不算MongoDB检索验收。
+- 核心学习功能可在RAG关闭时运行；迁移完成前不得把新方案标为已上线。

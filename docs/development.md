@@ -1,68 +1,47 @@
 # 开发与配置指南
 
-安装与启动见[根目录 README](../README.md#快速开始)。当前课程、前后测、全部单元与画像均通过 FastAPI 提供，见[完整学习链路](software/server-unit-demo.md)。前端开发服务为 5173，后端为 8000。
+更新：2026-12-01。正式目标是MongoDB，采用副本集保障业务事务，RAG使用MongoDB Vector Search。**本次只更新文档，依赖、Settings、Compose、配置模板及CI尚未切换。** 当前运行命令见[迁移前说明](software/current-storage-runtime.md)；实施顺序见[MongoDB接入计划](software/mongodb-integration-plan.md)。前端开发端口5173，后端8000。
 
-## Docker Compose
+## 目标配置（待实现）
 
-先在仓库根目录复制配置模板（macOS / Linux 使用 `cp .env.example .env`，Windows PowerShell 使用 `Copy-Item .env.example .env`），按本机环境修改后执行：
-
-```bash
-docker compose --env-file .env -f infrastructure/compose.yaml up --build
-```
-
-网关地址为 `http://localhost:8080`。数据库健康检查通过后，`database-init` 服务执行账号建表迁移，API 随后启动。本地 Docker 数据库已验证；全容器应用部署需单独验收。只启动数据库与旧账号导入见[账号说明](software/accounts.md)。
-
-## 配置说明
-
-主要环境变量定义在 [.env.example](../.env.example)：
-
-| 变量 | 用途 | 示例 |
+| 变量 | 用途 | 状态 |
 | --- | --- | --- |
-| `APP_ENV` | 当前运行环境 | `development` |
-| `APP_DEBUG` | 是否开启调试模式 | `true` |
-| `SECRET_KEY` | 会话或令牌签名密钥 | 本地随机字符串 |
-| `DATABASE_URL` | PostgreSQL 连接地址 | `postgresql+psycopg://...` |
-| `REDIS_URL` | 可选缓存服务地址 | `redis://localhost:6379/0` |
-| `VITE_API_BASE_URL` | 前端请求的 API 地址 | `http://localhost:8000/api/v1` |
-| `LLM_PROVIDER` | AI 服务供应商标识 | 后续确定 |
-| `LLM_API_KEY` | AI 服务密钥 | 仅保存在本地环境 |
-| `LLM_MODEL` | 使用的模型名称 | 后续确定 |
+| `MONGODB_URI` | 认证、TLS及副本集连接参数，由环境/Secret注入 | 待接入Settings与模板 |
+| `MONGODB_DATABASE` | 当前环境业务库名 | 待接入 |
+| `OWL_TEST_MONGODB_URI` | 专用测试部署；fixture再创建随机隔离库 | 待实现fixture |
+| `RAG_VECTOR_INDEX` | 与Embedding维度和过滤字段匹配的向量索引名 | 待接入 |
+| `RAG_ENABLED`、`RAG_INGEST_USER_IDS` | RAG开关和HTTP入库授权 | 保留现有语义，存储待切换 |
+| `RAG_EMBEDDING_*` | 向量服务地址、密钥、模型、维度、revision等 | 已有配置，迁移复用 |
+| `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_TIMEOUT` | 前测分析服务 | 已接入 |
+| `OWL_*` 认证/日志选项 | Cookie、会话寿命、限流、日志等 | 保留语义；文件路径仅用于旧实现/迁移 |
 
-不得把真实 API Key、Token、密码、真实学习数据或个人配置提交到 Git。
+后端读取 `code/backend/.env`，进程环境优先；本机后端不自动读取根目录 `.env`。当前 `.env.example` 仍反映旧实现，不能把目标变量已列出等同于已生效。不得提交真实密钥、密码、用户数据或个人配置。
 
-上表保留根目录环境模板的规划字段，不能视为已接入能力。当前 DeepSeek 实际读取 `code/backend/.env` 中的 `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_TIMEOUT`；本地后端不会自动读取根目录 `.env`。账号 `DATABASE_URL`、`OWL_*` 也统一读取后端 `.env`，进程环境优先。Compose 通过 `--env-file .env` 读取 `POSTGRES_PASSWORD`、`POSTGRES_PORT`，并将容器内数据库主机设为 `database`。账号与会话存 PostgreSQL，学习记录仍为 JSON。
+## 五人协作与环境隔离
 
-## 开发与测试
+每人使用独立开发库，共享联调库由初始化工具统一升级，测试用随机隔离库。沿用[公共字段与集合归属](software/data-model.md)，各人独立维护模块仓储、索引/validator和升级脚本；缺输入用固定样例开发，管佳欣最后汇总应用装配、真实数据与CI。当前不接上下文记忆，后续由管佳欣统一建设和接入。
 
-### 前端命令
+目标Compose保留frontend/backend/gateway，将database替换为MongoDB副本集，并增加副本集初始化、认证、就绪检查和集合/索引初始化步骤。API必须在可写主节点和迁移就绪后启动；连接地址需保证副本集公布的成员地址可被客户端解析。向量检索另按部署方案配置搜索组件或使用托管环境。现有Compose仍启动旧数据库，不能作为MongoDB部署证据。
 
-```bash
-cd code/frontend
-npm run dev       # 启动开发服务器
-npm run build     # 类型检查并构建
-npm run lint      # 代码检查
-npm run test      # 执行测试
-```
-
-### 后端命令
+## 当前可执行检查
 
 ```bash
-cd code/backend
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+# code/frontend
+npm test
+npm run build
+
+# code/backend，先激活项目虚拟环境
 python -m pytest
-python -m pytest --postgres  # 验证实际 PostgreSQL，使用随机隔离 schema
 python -m ruff check .
 python -m ruff format --check .
 ```
 
-### 计划测试范围
+这些命令只验证当前实现。真实旧数据库测试步骤见迁移前说明；不能虚构 `--mongo` 参数。ESLint仍需按前端实际配置接入。
 
-- 单元测试：掌握度更新、任务评分、干预规则和游戏化规则；
-- 集成测试：认证、API、数据库事务和 LLM 降级；
-- 契约测试：前端类型与 OpenAPI 响应一致性；
-- 端到端测试：测评、关卡、失败、提示、迁移题和报告；
-- AI 评测：答案正确性、格式、难度、提示泄露和内容安全。
+## MongoDB测试与CI目标
 
-前端使用 package-lock.json 锁定依赖，CI 执行 npm ci 和 npm run build；后端检查 Python 语法并在独立 PostgreSQL 服务上运行 pytest。前端 Vitest 仍需本地运行。
-
-当前已包含前后端可执行测试；根目录跨系统测试目录主要保留规划说明，ESLint 配置尚未建立。协作流程见[贡献指南](../CONTRIBUTING.md)，跨系统测试职责见[测试说明](../tests/README.md)。
+- CI启动真实副本集，创建隔离数据库，执行初始化和升级，运行账号、学习、唯一索引、并发条件更新、多集合事务及恢复测试。
+- JSON专属测试仅验证旧文件兼容/导入，不替代MongoDB业务验证；不得用内存mock代替真实事务。
+- RAG另接真实Vector Search环境，等待索引就绪并覆盖更新延迟和权限复核。
+- 前端继续执行锁文件安装、Vitest和构建；端到端连接真实API与MongoDB。
+- 当前CI仍使用旧数据库服务，切换需要独立代码变更，见[验收标准](testing/iteration-01-acceptance.md)。

@@ -1,9 +1,7 @@
 # Repositories
 
-封装持久化查询，使领域层和应用服务不直接依赖 SQLAlchemy 查询细节。
+目标通过仓储接口封装MongoDB查询、条件更新与事务，避免领域层依赖PyMongo细节。账号沿用AccountRepository，知识沿用KnowledgeRepository；学习仓储需抽出公共协议与纯规则。跨模块业务事务传递同一个ClientSession，仓储内部不能提前提交。
 
-`accounts.py` 定义账号仓储协议和 JSON 实现，`postgres_accounts.py` 为 PostgreSQL 实现。
-`learning.py` 保存学习进度、草稿、幂等提交与分析，目前仍为 JSON 实现。
-两个 JSON 仓储共用 `app.db.json_store.JsonFileStore` 的文件锁和原子写入；
-每次读改写必须在同一文件锁内完成，仓储之间不通过继承复用业务方法。
+当前 `accounts.py` 定义账号协议和JSON实现，`postgres_accounts.py` 是旧数据库适配；`learning.py` 仍为JSON，`knowledge.py`仍为旧向量仓储。MongoDB适配尚未实现。两个JSON仓储共用JsonFileStore的文件锁与原子写入，保留作迁移和行为对照。
 
+新仓储必须保留幂等、revision、epoch、用户隔离与错误语义；数据库异常转换为应用层错误。见[MongoDB接入计划](../../../../../docs/software/mongodb-integration-plan.md)。

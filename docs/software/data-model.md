@@ -1,8 +1,8 @@
 ﻿# 数据模型草案
 
-> 概念设计，尚未创建数据库表或迁移。ID 规划采用 UUID，时间统一保存 UTC，展示按用户时区转换。
+> 2026-12-01：目标采用MongoDB；以下是待实现的集合与文档契约，代码尚未迁移。业务ID沿用UUID字符串；数据库时间用UTC BSON Date，API用ISO 8601 UTC，展示按用户时区转换。
 
-> 2026-11-02：对齐正式系统的前测、方向选择与学习规划；新增实体为设计，不代表已建表。需求见 FR-2、FR-12 和 FR-13。
+> 2026-11-02：对齐正式系统的前测、方向选择与学习规划；新增实体为设计，不代表已创建集合或索引。需求见 FR-2、FR-12 和 FR-13。
 
 | 实体 | 核心字段/关系 | 约束 |
 | --- | --- | --- |
@@ -55,4 +55,34 @@ erDiagram
   USER ||--o{ REVIEW_SCHEDULE : reviews
 ```
 
-正式 SQL schema 在选定首个纵向功能后细化。录音若后续引入，单独制定授权、保存期限和删除规则；当前架构不默认采集或保存音频。
+正式MongoDB集合、索引和validator按纵向功能逐步实现；下图表示概念关联，不要求每个实体独立成集合，也不表示数据库提供外键约束。录音若后续引入，单独制定授权、保存期限和删除规则；当前架构不默认采集或保存音频。
+
+
+## MongoDB公共存储契约
+
+本页为设计参考，不要求按人员拆分集合。当前职责见[本轮分工](../mgmt/iteration-01-plan.md)，集合与接口可按实际查询需要调整；上下文记忆由管佳欣后续建设，当前模块不接入。
+
+集合归属见[接入计划](mongodb-integration-plan.md)。各负责人先提供必填字段、类型、状态转换、读写接口和索引，内部可选字段逐步完善；不要求预先建完全部集合。
+
+- `_id`采用UUID字符串；已有内容ID保留，sessions/auth_attempts使用既有摘要键；API继续暴露id字段，由仓储映射，禁止混用ObjectId关联同一用户。
+- 字段和集合采用snake_case；用户ID来自认证上下文；引用对象时验证其归属和版本。关联删除由服务处理，MongoDB不替代跨集合完整性校验。
+- 当前progress包含有限的state、revision、assessment_epoch和当前分析引用；submissions、diagnoses、plan_revisions、events逐条存储。不得把所有历史无限追加到users/progress文档。单文档大小上限为16 MiB。[官方限制](https://www.mongodb.com/docs/manual/reference/limits/)
+- schema_version表示文档结构，revision表示并发更新版本，content_version表示内容版本，assessment_epoch表示重测轮次；不得混用。
+- 原有内容、判分和来源快照保留；补充字段允许缺省，改字段类型或含义必须有兼容及升级策略。校验由Pydantic与关键字段validator共同承担。
+
+## 最小索引清单（待实现）
+
+| 集合 | 索引/约束 | 用途 |
+| --- | --- | --- |
+| users | username唯一 | 并发注册防重 |
+| sessions | user_id；expires_at TTL | 查询用户会话及后台清理；认证仍即时检查到期 |
+| auth_attempts | 摘要_id；expires_at TTL | 多键事务限流，清理过期窗口 |
+| learning_progress | user_id唯一 | 每用户一份当前状态；更新匹配revision |
+| submissions | (user_id, submission_id)唯一；(user_id, created_at, _id) | 用户域幂等及稳定历史分页 |
+| diagnoses | (user_id, source_submission_id, diagnosis_version)唯一 | 同一证据版本不重复生成正式诊断 |
+| plan_revisions | (plan_id, version)唯一；plan_id上仅对status=ACTIVE的部分唯一索引 | 版本唯一；同一计划至多一个生效修订 |
+| intervention_events | (user_id, event_id)唯一 | 事件重放去重 |
+| review_schedules | (user_id, knowledge_point_id)唯一；(user_id, due_at) | 去重与到期查询 |
+| rag_documents / rag_chunks | 文档ID、generation内片段唯一及Vector Search专用索引 | 详见[RAG存储](rag.md) |
+
+索引在初始化/升级脚本中声明；全局唯一业务约束若未来分片需重新核对分片键限制，当前不预先分片。跨文档提交、计划激活共享同一事务；同一提交重放先于revision冲突判断。TTL清理延迟不能成为认证或业务到期判定依据。
