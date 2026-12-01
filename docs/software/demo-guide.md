@@ -26,7 +26,7 @@
 
 当前路径：Vue 页面 → `src/shared/api/demo.ts` Promise 函数 → 本地固定内容。`getQuestions` 获取题目，`submitAnswers` 校验答案并计算诊断，`getTopics` 读取主题，`getPlan` 读取预设计划。页面持有作答结果与所选主题。未来用 HTTP 替换此适配层时保持返回契约；正式计分需迁往后端，公开题目接口不返回答案。当前本地答案可见，仅适用于演示。
 
-既有 [架构建议](architecture.md) 中 FastAPI、PostgreSQL、模型、Mem0 和 pgvector 不构成本轮启动依赖。五人需共同评审下列事项；这里不代替实际团队确认：
+既有 [架构建议](architecture.md) 中 FastAPI、MongoDB、模型、Mem0 和 MongoDB Vector Search 不构成本轮启动依赖。五人需共同评审下列事项；这里不代替实际团队确认：
 
 | 待评审事项 | 当前依据 | 通过条件 |
 | --- | --- | --- |

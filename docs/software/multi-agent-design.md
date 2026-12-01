@@ -1,5 +1,7 @@
 # 学习辅导多 Agent 架构
 
+> 2026-12-01实施顺序：钱俊负责前测，郑仲佑负责后测与画像，黄云舒负责学习内容生成，周子涵接通AI助手。当前全部功能先不接上下文记忆；文中长期记忆、MemoryPort、Mem0及历史摘要注入均为后续方案，仅由管佳欣在登录注册和RAG迁移完成后建设并统一接入。当前可使用本次请求/课程/作答及显式业务快照，业务数据照常持久化；记忆不作为模块开工或验收依赖。最终汇总由管佳欣负责，详见[分工计划](../mgmt/iteration-01-plan.md)。
+
 ## 核心决策
 
 按教学职责拆分 Agent。每个 Agent 拥有独立提示词、输入范围、输出契约、校验规则与版本；前端仍按学习流程组织，不给每个 Agent 单独开一个常驻面板。
@@ -70,7 +72,9 @@ Agent 之间通过业务服务传递结构化产物，不互相任意调用，�
 
 后续统一任务记录建议字段：task_id、agent_id、task_type、source_event_id、evidence_hash、prompt_version、status、result、created_at、accepted_at。用户隔离由仓储业务键保证，不依赖模型理解用户 ID。
 
-当前仅保存前测报告，已有 evidence fingerprint、prompt_version、provider、model、created_at，本次增加 agent_id。统一任务表、跨进程请求去重、队列、独立任务重试及其他 Agent 尚未实现。
+当前仅保存前测报告，已有 evidence fingerprint、prompt_version、provider、model、created_at，本次增加 agent_id。统一任务集合、跨进程请求去重、队列、独立任务重试及其他 Agent 尚未实现。
+
+2026-12-01存储目标更新：上述任务、运行记录与Outbox使用MongoDB独立集合，业务事件和待处理任务在同一短事务提交，领取采用租约与原子条件更新；外部模型调用不在事务中。LangGraph检查点另用MongoDB适配，不作为正式成绩来源。当前JSON报告与旧数据库仍待迁移，具体约定见[MongoDB接入计划](mongodb-integration-plan.md)。
 
 ## 当前代码与下一步
 
