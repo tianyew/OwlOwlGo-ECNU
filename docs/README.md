@@ -22,6 +22,8 @@
 | 软件设计 | [页面与功能设计](software/product-design.md) | 页面结构、用户旅程、功能优先级 |
 | 软件设计 | [数据模型](software/data-model.md) | 方向、诊断、计划修订、汉语内容、学习事件与复习关系 |
 | 接口调用 | [RAG 接口与调用方法](software/rag-api.md) | 入库授权、自动切片入库、检索参数、curl/Python/前端调用与联调验收 |
+| 助手模块 | [AI 学习助手](software/ai-assistant.md) | 独立练习、模型配置、提示与重试、MongoDB 初始化和接口 |
+| 测试结果 | [AI 助手自测](testing/ai-assistant-results.md) | 真实模型流程、MongoDB 验证、回归结果与当前边界 |
 | 软件设计 | [API 边界](software/api-contract.md) | 前测、方向、计划生成/修订与学习接口及一致性约束 |
 | 软件设计 | [架构决策记录](adr/README.md) | 决策的背景、选择与影响 |
 | 开发与部署 | [MongoDB接入计划](software/mongodb-integration-plan.md) | 副本集、集合分工、事务、历史迁移、对账与回退 |
