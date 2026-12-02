@@ -1,55 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { nextTick, ref, toRef, watch } from 'vue';
 import AppIcon from '../../shared/components/AppIcon.vue';
 import OwlAvatar from './OwlAvatar.vue';
-import { companionActions, companionGreeting, companionReply, type CompanionContext, type CompanionIntent } from './demo';
+import type { CompanionContext } from './demo';
+import { useCompanion } from './useCompanion';
 
 const props = defineProps<{ context: CompanionContext }>();
 const open = ref(false);
-const input = ref('');
 const launcher = ref<HTMLButtonElement>();
 const editor = ref<HTMLTextAreaElement>();
-const transcript = ref<HTMLElement>();
-const messages = ref<{ id: number; role: 'user' | 'assistant'; text: string }[]>([]);
-const actions = computed(() => companionActions(props.context));
-const greeting = computed(() => companionGreeting(props.context));
-let nextId = 0;
-let hintStep = 0;
-
+const { session, input, practice, busy, error, preferences, preferencesReady, savingPreferences,
+  selected, pending, allowed, blockedReason, question, questionState, waiting, messages,
+  act, send, startPractice, togglePreferences, retry, reload } = useCompanion(toRef(props, 'context'), open);
+async function close() { open.value = false; await nextTick(); launcher.value?.focus(); }
 async function toggle() {
   if (open.value) return close();
-  open.value = true;
-  await nextTick(); editor.value?.focus();
-}
-async function close() {
-  open.value = false;
-  await nextTick(); launcher.value?.focus();
-}
-async function clear() {
-  messages.value = []; input.value = ''; hintStep = 0;
-  await nextTick(); editor.value?.focus();
-}
-async function send(text = input.value, intent?: CompanionIntent) {
-  const question = text.trim().slice(0, 300);
-  if (!question) return;
-  if (intent === 'hint' || (!intent && /提示|答案|选哪|怎么选/.test(question))) hintStep++;
-  const reply = companionReply(question, props.context, intent, hintStep);
-  messages.value = [...messages.value,
-    { id: nextId++, role: 'user' as const, text: question },
-    { id: nextId++, role: 'assistant' as const, text: reply },
-  ].slice(-24);
-  input.value = '';
-  await nextTick();
-  if (transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight;
-  editor.value?.focus();
+  open.value = true; await nextTick(); editor.value?.focus();
 }
 function keydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault(); void send();
 }
-watch(() => props.context.key, () => {
-  // A new question/page gets a fresh demo conversation, never another learner's history.
-  messages.value = []; input.value = ''; hintStep = 0;
+watch(busy, async value => {
+  if (!value && open.value && (document.activeElement === document.body || document.activeElement === launcher.value)) {
+    await nextTick(); editor.value?.focus();
+  }
 });
 </script>
 
@@ -60,20 +35,45 @@ watch(() => props.context.key, () => {
         <header class="companion-header">
           <span class="companion-header-avatar"><OwlAvatar /></span>
           <div class="companion-heading"><h2 id="study-companion-title">小鸮 <span>AI 伴学</span></h2><p>一个问题，一小步。</p></div>
-          <button type="button" class="companion-icon-button" aria-label="收起 AI 伴学" @click="close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+          <button type="button" class="companion-icon-button" aria-label="收起 AI 伴学" @click="close">×</button>
         </header>
-        <div class="companion-demo-note"><span class="companion-demo-dot" aria-hidden="true"></span><strong>交互示例</strong><span>预设回复，尚未连接真实 AI</span></div>
-        <div class="companion-context" role="status"><AppIcon :name="context.scene === 'profile' ? 'chart' : 'book'" /><span>{{ context.label }}</span></div>
-        <div ref="transcript" class="companion-transcript">
-          <div class="companion-welcome"><div class="companion-welcome-owl"><OwlAvatar /></div><p>{{ greeting }}</p><span v-if="context.question" class="companion-question">当前题目：{{ context.question.prompt }}</span></div>
-          <div class="companion-messages" role="log" aria-label="伴学示例对话" aria-live="polite" aria-relevant="additions" tabindex="0">
-            <article v-for="message in messages" :key="message.id" class="companion-message" :class="'companion-message-' + message.role"><span class="companion-message-author">{{ message.role === 'user' ? '你' : '小鸮 · 示例回复' }}</span><p>{{ message.text }}</p></article>
+        <div class="companion-context"><AppIcon name="book" /><span>{{ context.label }}</span></div>
+        <div v-if="!allowed" class="companion-notice" role="status">{{ blockedReason }}</div>
+        <template v-else>
+          <div class="companion-notice">{{ session?.sample !== false ? '旅游首单元 · 示例独立练习' : '独立练习' }} · 不计正式成绩</div>
+          <label class="companion-preferences"><input type="checkbox" :checked="preferences.proactive_hints" :disabled="!preferencesReady || savingPreferences" @change="togglePreferences" />允许主动提示 <small>连续答错时只邀请求助</small></label>
+        </template>
+        <div class="companion-transcript">
+          <p v-if="allowed && !messages.length">可以问问本课句型，或进入独立练习，请小鸮逐步提示。</p>
+          <section v-if="allowed && practice && question && session" class="companion-practice" aria-label="独立练习">
+            <h3>独立练习 <small>不计正式成绩</small></h3>
+            <nav class="companion-question-map" aria-label="练习题目"><button v-for="(item, index) in session.questions" :key="item.id" type="button" :aria-current="item.id === question.id ? 'step' : undefined" :disabled="waiting" @click="act('select_question', '', item.id)">{{ index + 1 }}</button></nav>
+            <fieldset :disabled="waiting"><legend>{{ question.prompt }}</legend><label v-for="(option, index) in question.options" :key="index"><input v-model="selected" type="radio" :value="index" :name="question.id" />{{ option }}</label></fieldset>
+            <p v-if="questionState?.last_is_correct !== null" role="status">{{ questionState?.last_is_correct ? '回答正确，可以再试试用自己的话表达。' : '这次还不正确，可以再试一次或主动求助。' }}</p>
+            <p v-if="preferences.proactive_hints && (questionState?.wrong_streak ?? 0) >= 2 && (questionState?.hint_level ?? 0) < 4" role="status">需要一点提示吗？</p>
+            <p>当前帮助级别：{{ questionState?.hint_level ?? 0 }} / 4</p>
+            <div class="companion-actions"><button type="button" :disabled="selected === null || waiting" @click="act('answer')">确认选择</button><button type="button" :disabled="waiting" @click="act('pause')">保存并返回</button></div>
+          </section>
+          <div class="companion-messages" role="log" aria-label="伴学对话" aria-live="polite" tabindex="0">
+            <template v-for="message in messages" :key="message.id">
+              <article class="companion-message companion-message-user"><span class="companion-message-author">你</span><p>{{ message.question }}</p></article>
+              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }} · 帮助级别 {{ message.feedback.level }}</span><p>{{ message.feedback.text }}</p></article>
+            </template>
           </div>
+          <p v-if="allowed && (busy || session?.pending_event)" role="status">{{ session?.pending_event || pending ? '正在确认生成结果…' : '正在读取练习记录…' }}</p>
+          <div v-if="error" class="companion-error" role="alert"><p>{{ error }}</p><button type="button" :disabled="busy" @click="retry">{{ pending ? '重试原操作' : '重试读取' }}</button><button type="button" :disabled="busy" @click="reload">重新读取记录</button></div>
         </div>
-        <div class="companion-bottom">
-          <div class="companion-actions" aria-label="伴学快捷提问"><button v-for="action in actions" :key="action.intent" type="button" @click="send(action.label, action.intent)"><AppIcon :name="action.intent === 'hint' ? 'bulb' : action.intent === 'profile' ? 'chart' : 'book'" />{{ action.label }}</button></div>
-          <form class="companion-composer" @submit.prevent="send()"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="300" rows="2" placeholder="试着问：这节课怎么练？" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim()" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
-          <div class="companion-footer"><span>对话仅保留在当前页面 · {{ input.length }}/300</span><button type="button" :disabled="!messages.length" @click="clear">清空对话</button></div>
+        <div v-if="allowed" class="companion-bottom">
+          <div class="companion-actions" aria-label="伴学快捷提问">
+            <button v-if="!practice" type="button" :disabled="waiting" @click="startPractice">独立练习</button>
+            <button v-if="!practice" type="button" :disabled="waiting" @click="act('chat', '请结合本课内容讲讲核心句型。')">讲讲本课句型</button>
+            <button v-if="practice" type="button" :disabled="waiting" @click="act('hint')">{{ (questionState?.hint_level ?? 0) >= 2 ? '再提示' : '给我提示' }}</button>
+            <button v-if="practice" type="button" :disabled="waiting" @click="act('explain')">完整讲解</button>
+            <button type="button" :disabled="waiting" @click="act('example')">换个例句</button>
+            <button type="button" :disabled="waiting" @click="act('scenario')">情境练习</button>
+          </div>
+          <form class="companion-composer" @submit.prevent="send"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="1000" rows="2" placeholder="问问本课的词语或句型…" :disabled="waiting" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim() || waiting" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
+          <div class="companion-footer"><span>练习记录自动保存 · {{ input.length }}/1000</span></div>
         </div>
       </section>
       <button ref="launcher" type="button" class="companion-launcher" :class="{ 'companion-launcher-open': open }" :aria-label="open ? '收起 AI 伴学' : '打开 AI 伴学：小鸮'" :aria-expanded="open" aria-controls="study-companion-panel" @click="toggle"><span class="companion-launcher-owl"><OwlAvatar :waving="!open" /></span><span class="companion-launcher-label">AI 伴学</span></button>
@@ -82,6 +82,18 @@ watch(() => props.context.key, () => {
 </template>
 
 <style scoped>
+.companion-notice { padding: 10px 16px; background: #f4f9ff; color: #456; font-size: 12px; line-height: 1.6; }
+.companion-preferences { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; font-size: 12px; }
+.companion-preferences small { color: #657386; }
+.companion-practice { border: 1px solid #cfe1f3; border-radius: 12px; padding: 12px; margin-bottom: 16px; }
+.companion-practice h3 { margin-top: 0; font-size: 15px; }.companion-practice h3 small { font-size: 11px; font-weight: 400; }
+.companion-practice fieldset { border: 0; padding: 0; }.companion-practice legend { line-height: 1.7; }
+.companion-practice fieldset label { display: flex; align-items: flex-start; gap: 6px; padding: 8px 0; font-size: 13px; }
+.companion-practice p { font-size: 12px; line-height: 1.6; }.companion-question-map { display: flex; gap: 8px; margin-bottom: 10px; }
+.companion-question-map button, .companion-error button { padding: 6px 10px; border: 1px solid #cfe1f3; border-radius: 8px; background: #f4f9ff; }
+.companion-question-map button[aria-current] { background: #0071e3; color: white; }
+.companion-error { padding: 10px; background: #fff5ed; border-radius: 10px; font-size: 12px; line-height: 1.6; }
+.companion-error button { margin: 3px; }.companion-panel button:disabled { cursor: default; opacity: .55; }
 .study-companion { --companion-blue: #0071e3; position: fixed; right: 24px; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 60; color: #293544; font-family: inherit; }
 .companion-launcher { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; width: 80px; height: 90px; padding: 0; border: 0; background: transparent; color: #0057b3; filter: drop-shadow(0 5px 9px #154d8624); }
 .companion-launcher:hover { transform: translateY(-3px); }

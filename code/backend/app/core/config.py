@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr = SecretStr("")
     deepseek_model: str = "deepseek-flash"
     deepseek_timeout: float = Field(default=45, ge=1, le=120)
+    # Assistant configuration is independent of the existing pretest model.
+    companion_api_key: SecretStr = SecretStr("")
+    companion_base_url: str = ""
+    companion_model: str = ""
+    companion_timeout: float = Field(default=45, ge=1, le=120)
     database_url: SecretStr = SecretStr("")
     # auto preserves JSON fixtures; DATABASE_URL is only used by RAG/import tools.
     owl_account_backend: Literal["auto", "mongodb", "json"] = "auto"

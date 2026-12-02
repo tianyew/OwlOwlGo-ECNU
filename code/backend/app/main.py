@@ -24,21 +24,33 @@ from app.db.repositories.accounts import (
     DuplicateUsername,
     JsonAccountRepository,
 )
+from app.db.repositories.companion import (
+    MongoCompanionRepository,
+    UnavailableCompanionRepository,
+)
 from app.db.repositories.knowledge import PostgresKnowledgeRepository
 from app.db.repositories.learning import JsonLearningRepository
 from app.db.repositories.mongo_accounts import MongoAccountRepository
 from app.db.session import database_engine
+from app.domain.intervention.content import SamplePracticeContent
 from app.integrations.embedding.client import CompatibleEmbedder
+from app.integrations.llm.companion import CompanionModel
 from app.integrations.llm.deepseek import DeepSeekClient
 from app.services.agents.assessment import AssessmentAgent
 from app.services.agents.dispatcher import AgentDispatcher
 from app.services.agents.pretest import WritingFeedbackAgent
+from app.services.companion import CompanionService
+from app.services.companion_context import guard_learning
+from app.services.companion_errors import CompanionError
 from app.services.retrieval import IngestionService, RetrievalService
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(data_path: Path | None = None, settings: Settings | None = None) -> FastAPI:
+def create_app(
+    data_path: Path | None = None, settings: Settings | None = None, *,
+    companion_repository=None, companion_content=None, companion_model=None,
+) -> FastAPI:
     settings = settings or Settings()
     configure_logging(settings)
     url = settings.database_url.get_secret_value()
@@ -99,7 +111,22 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
     model = DeepSeekClient(settings)
     application.state.agents = AgentDispatcher([AssessmentAgent(model)])
     application.state.writing_feedback = WritingFeedbackAgent(model)
+    assistant_repository = companion_repository if companion_repository is not None else (
+        MongoCompanionRepository(mongo_db) if mongo_db is not None
+        else UnavailableCompanionRepository()
+    )
+    application.state.companion = CompanionService(
+        assistant_repository,
+        companion_content if companion_content is not None else SamplePracticeContent(),
+        companion_model if companion_model is not None else CompanionModel(settings),
+        lambda user_id: guard_learning(application.state.learning, user_id),
+    )
     application.include_router(router)
+
+    @application.exception_handler(CompanionError)
+    async def companion_error(request, exc):
+        return JSONResponse(status_code=exc.status,
+                            content={"detail": exc.message, "code": exc.code})
 
     @application.exception_handler(SQLAlchemyError)
     @application.exception_handler(PyMongoError)

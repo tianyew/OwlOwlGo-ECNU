@@ -131,6 +131,8 @@ const companionContext = computed<CompanionContext>(() => {
   return {
     key: `${scene}:${unit?.id ?? ''}:${quiz?.question.id ?? companionQuizId.value ?? ''}:${submitted ? result?.submission_id ?? 'result' : 'practice'}`,
     scene, label: unit ? `${labels.lesson} · ${unit.title}` : labels[scene], signedIn: signedIn.value,
+    unitId: unit?.id, contentVersion: 1,
+    formal: scene === 'assessment' || scene === 'posttest' || Boolean(unit && state.value.drafts[unit.quiz_id]),
     lesson: unit ? { title: unit.title, goal: unit.goal, grammar: unit.grammar, example: unit.example, words: unit.words } : undefined,
     question: quiz?.question, submitted,
     mistakes: review.flatMap(item => item.items.filter(q => !q.is_correct).map(q => ({
