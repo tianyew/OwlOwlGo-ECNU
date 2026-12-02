@@ -80,10 +80,9 @@ class LearningState(BaseModel):
                     raise ValueError("Invalid draft")
             except KeyError as exc:
                 raise ValueError("Invalid quiz") from exc
-        if self.onboarding_complete and (self.quiz.stage != "result" or self.topic is None):
-            raise ValueError("Complete assessment and choose a plan first")
-        if self.stage != "assessment" and self.quiz.stage != "result":
-            raise ValueError("Finish assessment first")
+        # Completion is checked against saved submissions by the repository.
+        if self.onboarding_complete and self.topic is None:
+            raise ValueError("Choose a plan first")
         if self.stage == "plan" and self.topic is None:
             raise ValueError("Select a topic first")
         if any(

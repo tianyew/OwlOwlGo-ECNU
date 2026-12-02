@@ -5,6 +5,9 @@ import { useLearningProgress } from './useLearningProgress';
 import ReviewQueue from './ReviewQueue.vue';
 import { learningApi, type ReviewItem, type StageReport } from '../../shared/api/learning';
 import PhoneticsDemo from '../phonetics/PhoneticsDemo.vue';
+import ReadingWritingPretest from '../pretest/ReadingWritingPretest.vue';
+import PretestHistory from '../pretest/PretestHistory.vue';
+import { readingLabel } from '../../shared/api/pretest';
 import HomeDashboard from '../home/HomeDashboard.vue';
 import ServerUnitQuiz from './ServerUnitQuiz.vue';
 import LearningAnalysis from './LearningAnalysis.vue';
@@ -17,12 +20,16 @@ const props = defineProps<{ userId?: string; displayName?: string }>();
 const emit = defineEmits<{ savingChange: [value: boolean] }>();
 const signedIn = computed(() => Boolean(props.userId));
 const {
-  state, choices, results, profile, topicCompletion, analysis, assessment,
+  state, choices, results, profile, topicCompletion, analysis, assessment, pretest, assessmentDone,
+  acceptPretest, syncPretestProgress, updatePretest,
   loading, loadError, saving, grading, dirty, saveFailed, conflict, saveMessage,
   analyzing, analysisError, blocked, busy, restoredKey,
   restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis,
 } = useLearningProgress(() => props.userId);
 const view = ref<'home' | 'journey' | 'report' | 'profile' | 'review'>(props.userId ? 'home' : 'journey');
+const pretestBusy = ref(false);
+const legacyPretest = computed(() => Boolean(assessment.value || state.value.drafts.assessment));
+const navigationBusy = computed(() => grading.value || pretestBusy.value);
 const outcome = ref<'plan' | 'posttest' | 'final'>('plan');
 const openedUnit = ref(0);
 const topicDraft = ref('');
@@ -92,7 +99,7 @@ const completedCount = computed(() => (state.value.completed[state.value.topic ?
 const companionQuiz = ref<CompanionQuizContext | null>(null);
 const companionQuizId = computed(() => {
   if (view.value !== 'journey' || state.value.stage === 'topics') return null;
-  if (state.value.stage === 'assessment') return 'assessment';
+  if (state.value.stage === 'assessment') return legacyPretest.value ? 'assessment' : null;
   if (outcome.value === 'posttest') return plan.value?.posttest_id ?? null;
   if (outcome.value === 'plan') return plan.value?.units[openedUnit.value]?.quiz_id ?? null;
   return null;
@@ -118,7 +125,7 @@ const companionContext = computed<CompanionContext>(() => {
   const review = quiz ? (submitted && result ? [result] : [])
     : ['home', 'profile', 'report'].includes(scene) ? recent : [];
   const labels = { welcome: '学习空间', home: '学习首页', topics: '选择学习方向',
-    assessment: '拼音与声调前测', posttest: `${plan.value?.title ?? ''} · 方向后测`,
+    assessment: legacyPretest.value ? '拼音与声调前测' : '中文读写前测', posttest: `${plan.value?.title ?? ''} · 方向后测`,
     lesson: `${plan.value?.title ?? ''} · 第 ${openedUnit.value + 1} 单元`,
     profile: '我的学习画像', report: view.value === 'report' ? '前测报告' : '阶段学习报告' };
   return {
@@ -141,8 +148,9 @@ function goLearning() {
 function openProfile() { view.value = 'profile'; void focusHeading(); }
 watch([view, () => state.value.stage, outcome], () => { void focusHeading(); });
 watch(restoredKey, () => { topicDraft.value = state.value.topic ?? ''; });
-watch(busy, value => emit('savingChange', value));
+watch([busy, pretestBusy], ([savingProgress, savingPretest]) => emit('savingChange', savingProgress || savingPretest));
 async function restart() {
+  if (!window.confirm('重新测评会清空当前前测和方向设置。已提交的报告和学习记录会保留。确定继续吗？')) return;
   if (await resetAssessment()) {
     topicDraft.value = ''; view.value = 'journey'; outcome.value = 'plan';
   }
@@ -177,13 +185,13 @@ onBeforeUnmount(() => emit('savingChange', false));
     <aside class="learning-sidebar" aria-label="学习导航">
       <div class="sidebar-intro"><strong>学习空间</strong></div>
       <nav class="workspace-nav" aria-label="主导航">
-        <button :aria-current="navActive === 'home' ? 'page' : undefined" :disabled="grading" @click="goHome"><AppIcon name="home" /><span>学习首页</span></button>
-        <button :aria-current="navActive === 'learn' ? 'page' : undefined" :disabled="grading" @click="goLearning"><AppIcon name="book" /><span>我的学习</span><span class="nav-dot" v-if="state.drafts.assessment && !assessment"></span></button>
-        <button :aria-current="navActive === 'topics' ? 'page' : undefined" :disabled="grading || (signedIn && !assessment)" :title="signedIn && !assessment ? '完成前测后选择学习方向' : '浏览四个学习方向'" @click="changeTopic"><AppIcon name="compass" /><span>学习方向</span></button>
-        <button :aria-current="navActive === 'profile' ? 'page' : undefined" :disabled="grading || !signedIn" @click="openProfile"><AppIcon name="chart" /><span>学习画像</span></button>
+        <button :aria-current="navActive === 'home' ? 'page' : undefined" :disabled="navigationBusy" @click="goHome"><AppIcon name="home" /><span>学习首页</span></button>
+        <button :aria-current="navActive === 'learn' ? 'page' : undefined" :disabled="navigationBusy" @click="goLearning"><AppIcon name="book" /><span>我的学习</span><span class="nav-dot" v-if="(state.drafts.assessment || pretest) && !assessmentDone"></span></button>
+        <button :aria-current="navActive === 'topics' ? 'page' : undefined" :disabled="navigationBusy || (signedIn && !assessmentDone)" :title="signedIn && !assessmentDone ? '完成前测后选择学习方向' : '浏览四个学习方向'" @click="changeTopic"><AppIcon name="compass" /><span>学习方向</span></button>
+        <button :aria-current="navActive === 'profile' ? 'page' : undefined" :disabled="navigationBusy || !signedIn" @click="openProfile"><AppIcon name="chart" /><span>学习画像</span></button>
       </nav>
       <p v-if="!signedIn" class="sidebar-hint">登录后可保存学习记录。</p>
-      <p v-else-if="!assessment" class="sidebar-hint">完成前测后解锁学习方向。</p>
+      <p v-else-if="!assessmentDone" class="sidebar-hint">完成前测后解锁学习方向。</p>
       <div v-if="plan" class="sidebar-plan"><AppIcon :name="plan.id" /><strong>{{ plan.title }}</strong><p>{{ completedCount }} / {{ plan.units.length }} 个单元已完成</p><progress :value="completedCount" :max="plan.units.length" aria-label="当前方向完成进度"></progress></div>
       <details class="sidebar-help">
         <summary><AppIcon name="bulb" /><strong>学习小贴士</strong><AppIcon name="chevron" class="help-chevron" /></summary>
@@ -191,10 +199,10 @@ onBeforeUnmount(() => emit('savingChange', false));
       </details>
     </aside>
     <div ref="workspace" class="workspace-main" tabindex="-1">
-      <div class="workspace-toolbar"><strong>{{ pageTitle }}</strong><span class="sync-indicator" :class="{ warning: saveFailed, pending: dirty || saving || grading }" role="status"><span aria-hidden="true">{{ saveFailed ? '!' : dirty || saving || grading ? '◌' : '✓' }}</span>{{ !signedIn ? '游客浏览模式' : saveFailed ? '进度尚未保存' : grading ? '正在提交作答…' : dirty || saving ? '正在保存进度…' : '进度已保存' }}</span></div>
+      <div class="workspace-toolbar"><strong>{{ pageTitle }}</strong><span class="sync-indicator" :class="{ warning: saveFailed, pending: dirty || saving || grading || pretestBusy }" role="status"><span aria-hidden="true">{{ saveFailed ? '!' : dirty || saving || grading || pretestBusy ? '◌' : '✓' }}</span>{{ !signedIn ? '游客浏览模式' : saveFailed ? '进度尚未保存' : grading ? '正在提交作答…' : pretestBusy ? '读写草稿请见前测页' : dirty || saving ? '正在保存进度…' : '进度已保存' }}</span></div>
     <div v-if="saveFailed" class="save-status" role="alert">{{ saveMessage }} <button v-if="!conflict && dirty" class="secondary" @click="flushSave">重试保存</button><button class="secondary" @click="restore">重新加载已保存进度</button></div>
     <fieldset class="journey-controls" :disabled="grading" style="border: 0; padding: 0; margin: 0; min-width: 0">
-    <HomeDashboard v-if="view === 'home'" :display-name="displayName" :topics="choices" :setup-complete="state.onboarding_complete" :assessment-done="Boolean(assessment)" :answers-count="state.drafts.assessment?.answers.length ?? 0" :plan="plan" :completed="state.completed[state.topic ?? ''] ?? []" :diagnosis="diagnosis" @setup="resumeLearning" @learn="openPlan" @plan="openPlan()" @analysis="view = 'report'" @profile="openProfile" @direction="changeTopic" @posttest="openPost" />
+    <HomeDashboard v-if="view === 'home'" :display-name="displayName" :topics="choices" :setup-complete="state.onboarding_complete" :assessment-done="assessmentDone" :answers-count="pretest?.answered ?? state.drafts.assessment?.answers.length ?? 0" :assessment-total="pretest?.total ?? (legacyPretest ? 8 : undefined)" :reading-diagnosis="pretest?.completed ? readingLabel(pretest.reading_level) : undefined" :plan="plan" :completed="state.completed[state.topic ?? ''] ?? []" :diagnosis="diagnosis" @setup="resumeLearning" @learn="openPlan" @plan="openPlan()" @analysis="view = 'report'" @profile="openProfile" @direction="changeTopic" @posttest="openPost" />
     <template v-else-if="view === 'review'">
       <section v-if="previewCourse" class="journey-panel">
         <button class="text-button" @click="previewItem = undefined">← 返回错题</button>
@@ -224,11 +232,15 @@ onBeforeUnmount(() => emit('savingChange', false));
         </li>
       </ul>
     </section>
-    <section v-else-if="view === 'report'" class="journey-panel"><button class="text-button" @click="goHome">← 返回首页</button><h1>本次前测报告</h1><p>前测得分 {{ assessment?.score ?? '—' }} / 100 · 拼音与声调文字辨识</p><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></section>
+    <PretestHistory v-else-if="view === 'report'" :current-id="pretest?.completed ? pretest.id : undefined" :legacy="assessment" @back="goHome">
+      <template #legacy-analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template>
+    </PretestHistory>
     <template v-else>
-      <button v-if="signedIn" class="text-button back-home" @click="goHome">← 返回首页</button>
+      <button v-if="signedIn" class="text-button back-home" :disabled="navigationBusy" @click="goHome">← 返回首页</button>
       <nav class="journey-steps" aria-label="学习流程"><span :aria-current="state.stage === 'assessment' ? 'step' : undefined">01 前测与诊断</span><span :aria-current="state.stage === 'topics' ? 'step' : undefined">02 选择方向</span><span :aria-current="state.stage === 'plan' && outcome === 'plan' ? 'step' : undefined">03 学习规划</span><span :aria-current="outcome === 'posttest' ? 'step' : undefined">04 后测</span><span :aria-current="outcome === 'final' ? 'step' : undefined">05 学习报告</span></nav>
-      <PhoneticsDemo v-if="state.stage === 'assessment' && outcome !== 'final'" :key="restoredKey" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts.assessment" :result="assessment" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" @complete="selectTopic" @restart="restart" @browse="selectTopic"><template #analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template></PhoneticsDemo>
+      <ReadingWritingPretest v-if="state.stage === 'assessment' && outcome !== 'final' && signedIn && !legacyPretest" :key="restoredKey" :disabled="blocked" :sync-progress="syncPretestProgress" @complete="selectTopic" @restart="restart" @history="view = 'report'" @busy="pretestBusy = $event" @draft="updatePretest" @submitted="acceptPretest" />
+      <PhoneticsDemo v-else-if="state.stage === 'assessment' && outcome !== 'final' && legacyPretest" :key="restoredKey" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts.assessment" :result="assessment" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" @complete="selectTopic" @restart="restart" @history="view = 'report'" @browse="selectTopic"><template #analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template></PhoneticsDemo>
+      <section v-else-if="state.stage === 'assessment' && outcome !== 'final'" class="journey-panel"><h1>中文读写前测</h1><p>登录后可以参加前测，保存答题进度和诊断报告。</p><button class="secondary" @click="selectTopic">先浏览学习方向 →</button></section>
       <section v-else-if="outcome === 'final'" class="journey-panel">
         <p v-if="reportLoading" role="status">正在加载本次后测报告…</p>
         <div v-else-if="reportError" role="alert">
@@ -247,7 +259,8 @@ onBeforeUnmount(() => emit('savingChange', false));
       <section v-else-if="outcome === 'posttest' && plan" class="journey-panel"><h1 ref="heading" tabindex="-1">{{ plan.title }} · 后测</h1><p>回顾当前方向的词句与情境，完成本卷全部题目后提交。</p><ServerUnitQuiz :key="plan.posttest_id + restoredKey + quizViewKey" :quiz-id="plan.posttest_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[plan.posttest_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /><div class="question-actions"><button class="secondary" @click="openPlan()">返回学习规划</button><button v-if="postResult && !state.drafts[plan.posttest_id]" class="primary" @click="openStageReport(postResult.submission_id)">查看学习报告 →</button></div></section>
       <section v-else class="journey-panel">
         <div class="section-heading"><div><h1 ref="heading" tabindex="-1">{{ state.stage === 'topics' ? '想用汉语探索什么？' : plan?.title + ' · 学习规划' }}</h1></div></div>
-        <aside v-if="diagnosis" class="diagnosis-summary"><strong>本次前测 {{ diagnosis.score }} / 100</strong><p>{{ diagnosis.advice }}</p></aside>
+        <aside v-if="pretest?.completed" class="diagnosis-summary"><strong>{{ readingLabel(pretest.reading_level) }}</strong><button class="text-button" @click="view = 'report'">查看读写前测报告</button></aside>
+        <aside v-else-if="diagnosis" class="diagnosis-summary"><strong>本次前测 {{ diagnosis.score }} / 100</strong><p>{{ diagnosis.advice }}</p></aside>
         <template v-if="state.stage === 'topics'"><p>选择一个感兴趣的方向，以语言学习为主线。</p><fieldset class="topic-grid"><legend class="sr-only">学习方向</legend><label v-for="topic in choices" :key="topic.id" :data-topic="topic.id" class="topic-card" :class="{ selected: topicDraft === topic.id }"><input v-model="topicDraft" type="radio" name="topic" :value="topic.id"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><strong>{{ topic.title }}</strong><p>{{ topic.description }}</p><span class="topic-card-meta">{{ topic.units.length }} 个单元 <span>{{ topicDraft === topic.id ? '✓ 已选择' : '' }}</span></span></label></fieldset><div class="question-actions"><button class="secondary" :disabled="blocked" @click="restart">重新前测</button><button class="primary" :disabled="!topicDraft || blocked" @click="confirm">确认方向，查看学习规划 →</button></div></template>
         <template v-else-if="plan">
           <div v-if="!state.onboarding_complete && signedIn" class="setup-finish"><div><strong>你的第一份学习规划已准备好。</strong></div><button class="primary" :disabled="blocked" @click="finishSetup">完成设置，进入首页 →</button></div>
@@ -267,5 +280,8 @@ onBeforeUnmount(() => emit('savingChange', false));
     </fieldset>
     </div>
   </div>
-  <StudyCompanion v-if="view !== 'journey' || outcome !== 'posttest'" :context="companionContext" />
+  <StudyCompanion
+    v-if="(view !== 'journey' || outcome !== 'posttest') && (!signedIn || view !== 'journey' || state.stage !== 'assessment' || legacyPretest)"
+    :context="companionContext"
+  />
 </template>

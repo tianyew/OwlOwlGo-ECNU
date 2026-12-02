@@ -134,16 +134,17 @@ it('follows lesson and profile navigation without saving progress or grading on 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('tracks pretest question jumps and starts fresh hints for the new question', async () => {
-  installLearning();
-  app = createApp(LearningJourney); app.mount(host); await settle();
-  await click(host, '开始测评'); await open(); await click(dialog(), '给我一点提示');
+it('tracks legacy pretest question jumps and starts fresh hints for the new question', async () => {
+  const store = installLearning();
+  store.saved.state.drafts.assessment = { content_version: 1, current: 0, answers: [] };
+  app = createApp(LearningJourney, { userId: 'tester' }); app.mount(host); await settle();
+  await click(host, '学习设置'); await click(host, '开始测评'); await open(); await click(dialog(), '给我一点提示');
   expect(dialog().querySelector('.companion-question')?.textContent).toContain(rawQuestions('assessment')[0].prompt);
   (host.querySelectorAll('.question-map button')[1] as HTMLButtonElement).click(); await settle();
   expect(dialog().querySelector('.companion-question')?.textContent).toContain(rawQuestions('assessment')[1].prompt);
   expect(dialog().querySelectorAll('.companion-message')).toHaveLength(0);
   await click(dialog(), '给我一点提示');
   expect(dialog().textContent).toContain('第一步');
-  expect(learningApi.save).not.toHaveBeenCalled();
+  expect(store.saved.state.drafts.assessment.current).toBe(1);
   expect(learningApi.submit).not.toHaveBeenCalled();
 });
