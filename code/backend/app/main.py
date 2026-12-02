@@ -10,17 +10,24 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.router import router
 from app.core.config import Settings
 from app.core.logging import configure_logging, request_route
 from app.core.security import hash_password
-from app.db.repositories.accounts import DuplicateUsername, JsonAccountRepository
+from app.db.mongo import check_schema as check_mongo_schema
+from app.db.mongo import mongo_client
+from app.db.repositories.accounts import (
+    AccountStorageUnavailable,
+    DuplicateUsername,
+    JsonAccountRepository,
+)
 from app.db.repositories.knowledge import PostgresKnowledgeRepository
 from app.db.repositories.learning import JsonLearningRepository
-from app.db.repositories.postgres_accounts import PostgresAccountRepository
-from app.db.session import check_schema, database_engine
+from app.db.repositories.mongo_accounts import MongoAccountRepository
+from app.db.session import database_engine
 from app.integrations.embedding.client import CompatibleEmbedder
 from app.integrations.llm.deepseek import DeepSeekClient
 from app.services.agents.assessment import AssessmentAgent
@@ -36,13 +43,21 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
     configure_logging(settings)
     url = settings.database_url.get_secret_value()
     # An explicit file path is the isolated JSON fixture/local compatibility mode.
-    engine = database_engine(url) if url and data_path is None else None
+    backend = "json" if data_path is not None else settings.owl_account_backend
+    if backend == "auto":
+        backend = "mongodb" if settings.mongodb_uri.get_secret_value() else "json"
+    if settings.rag_enabled and not url:
+        raise ValueError("RAG_ENABLED requires PostgreSQL DATABASE_URL")
+    engine = database_engine(url) if settings.rag_enabled else None
+    client = mongo_client(settings) if backend == "mongodb" else None
+    mongo_db = client[settings.mongodb_database] if client is not None else None
 
     @asynccontextmanager
     async def lifespan(app):
         try:
-            if engine is not None:
-                check_schema(engine)
+            if mongo_db is not None:
+                check_mongo_schema(mongo_db)
+            if backend != "json":
                 seed_demo_account(app)
             logger.info("application_started")
             yield
@@ -52,10 +67,13 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
         finally:
             if engine is not None:
                 engine.dispose()
+            if client is not None:
+                client.close()
             logger.info("application_stopped")
 
     application = FastAPI(title="OwlOwlGo API", version="0.1.0", lifespan=lifespan)
     application.state.settings = settings
+    application.state.account_backend = backend
     application.state.retrieval = None
     application.state.ingestion = None
     if settings.rag_enabled:
@@ -65,11 +83,13 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
         embedder = CompatibleEmbedder(settings)
         application.state.retrieval = RetrievalService(knowledge_repository, embedder)
         application.state.ingestion = IngestionService(knowledge_repository, embedder)
-    application.state.accounts = (
-        PostgresAccountRepository(engine) if engine is not None
-        else JsonAccountRepository(data_path or settings.owl_account_file)
-    )
-    if engine is None:
+    if mongo_db is not None:
+        application.state.accounts = MongoAccountRepository(
+            mongo_db, settings.mongodb_timeout_ms / 1000,
+        )
+    else:
+        application.state.accounts = JsonAccountRepository(data_path or settings.owl_account_file)
+    if backend == "json":
         seed_demo_account(application)
     application.state.secure_cookies = settings.owl_secure_cookies
     application.state.learning = JsonLearningRepository(
@@ -82,6 +102,8 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
     application.include_router(router)
 
     @application.exception_handler(SQLAlchemyError)
+    @application.exception_handler(PyMongoError)
+    @application.exception_handler(AccountStorageUnavailable)
     async def database_error(request, exc):
         logger.error(
             "database_error method=%s route=%s", request.method, request_route(request),

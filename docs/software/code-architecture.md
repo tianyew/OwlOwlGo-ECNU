@@ -25,7 +25,7 @@ flowchart TD
     API --> Domain[domain：内容、判分、证据与画像]
     API --> Agents[services/agents：前测分析与输出校验]
     Repo --> Domain
-    Repo --> PG[(PostgreSQL：账号、会话、限流)]
+    Repo --> Mongo[(MongoDB：账号、会话、限流)]
     Repo --> JSON[(JSON 文件：学习记录)]
     Agents --> LLM[integrations/llm：DeepSeek 适配]
 ```
@@ -54,7 +54,7 @@ API 源码直接使用 `api/router.py`、`api/dependencies.py` 和 `api/endpoint
 | `domain/learner/` | 作答证据、缓存指纹、首次作答画像；不依赖 FastAPI、数据库或模型适配器 |
 | `services/agents/` | 前测分析事件分派、模型输出结构与证据引用校验；不是已实现的多 Agent 协作系统 |
 | `integrations/llm/` | DeepSeek 请求适配和提示词版本 |
-| `db/repositories/` | 账号 PostgreSQL/JSON 实现、学习 JSON 实现；学习提交的幂等与 revision 更新在同一锁内完成 |
+| `db/repositories/` | 账号 MongoDB/JSON 实现、学习 JSON 实现；学习提交的幂等与 revision 更新在同一锁内完成 |
 | `db/json_store.py` | JSON 仓储共用的文件锁和临时文件原子替换，不包含账号或学习业务 |
 | `code/*/tests/` | 可执行前后端回归测试；根目录 `tests/` 仍主要是跨系统测试规划 |
 | `infrastructure/`、`.github/workflows/ci.yml` | 容器、网关及 CI；CI 执行前端测试/构建和后端测试 |
@@ -77,7 +77,7 @@ API 源码直接使用 `api/router.py`、`api/dependencies.py` 和 `api/endpoint
 
 ## 后续扩展边界
 
-1. **账号与学习数据统一迁移到MongoDB 优先于新增复杂编排框架。** 当前 JSON 文件锁适用于单机原型；账号与学习数据分处两种存储，无法提供跨存储事务。迁移应一起处理历史导入、提交幂等、revision 和证据回放，不能仅替换文件读写函数。已有[数据库接入计划](mongodb-integration-plan.md)可继续细化。
+1. **学习数据迁移到MongoDB 优先于新增复杂编排框架。** 账号MongoDB已实现，PostgreSQL账号实现已删除。 当前 JSON 文件锁适用于单机原型；账号与学习数据分处两种存储，无法提供跨存储事务。迁移应一起处理历史导入、提交幂等、revision 和证据回放，不能仅替换文件读写函数。已有[数据库接入计划](mongodb-integration-plan.md)可继续细化。
 2. **增加学习用例时再完善服务层。** 目前普通读写由路由直接调用仓储，分析由路由连接仓储和 Agent；仓储也保留状态归一化等业务规则。后续出现第二种学习仓储或后台调用时，抽出学习服务和仓储协议，再下沉纯规则；保持幂等检查、判分结果落库、进度更新的原子性，避免为分层把事务拆开。
 3. **前端按复用需求继续拆分。** 学习空间扩大后可增加 `features/learning/`，把旅程编排从 `assessment/` 移出；需要深链接和刷新恢复页面位置时再启用 Router。当前 composable 的调用方必须像 `App.vue` 一样，在账号变化时重建组件。只有跨页面共享的状态才需要 store。
 4. **渐进完善接口契约和工程检查。** 当前学习接口仍大量使用字典返回，前端手写类型与后端 schema 需同步；后续可增加明确响应模型和契约测试。根目录 E2E、AI 评测及数据库迁移工具也仍待落地，不能把现有组件测试当成完整浏览器端到端验收。

@@ -82,7 +82,9 @@ def update_cell(previous: ProfileCell, evidence: ProfileEvidence) -> ProfileCell
     observation = evidence.performance()
     score = observation if previous.score is None else previous.score * 0.7 + observation * 0.3
     count = previous.evidence_count + 1
-    status: EvidenceStatus = "stable" if count >= 5 else "emerging" if count >= 2 else "insufficient"
+    status: EvidenceStatus = (
+        "stable" if count >= 5 else "emerging" if count >= 2 else "insufficient"
+    )
     return ProfileCell(
         score=round(score, 4),
         confidence=round(min(1.0, count / 5), 2),
