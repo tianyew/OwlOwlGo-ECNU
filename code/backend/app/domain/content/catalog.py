@@ -85,29 +85,39 @@ def public_catalog() -> dict:
     return {"content_version": CONTENT_VERSION, "topics": topics}
 
 
+HIDDEN_QUESTION_KEYS = {"answer", "explanation", "source_question_id", "dimension", "bloom"}
+
+
 def public_questions(quiz_id: str) -> list[dict]:
+    return public_from_items(get_quiz(quiz_id)["questions"])
+
+
+def public_from_items(questions: list[dict]) -> list[dict]:
     return [
         {
             key: deepcopy(value)
             for key, value in q.items()
-            if key not in {"answer", "explanation", "source_question_id", "dimension", "bloom"}
+            if key not in HIDDEN_QUESTION_KEYS
         }
-        for q in get_quiz(quiz_id)["questions"]
+        for q in questions
     ]
 
 
-def validate_answers(quiz_id: str, answers: dict[str, int], *, complete: bool = True):
-    questions = {q["id"]: q for q in get_quiz(quiz_id)["questions"]}
-    if not set(answers) <= questions.keys() or (complete and set(answers) != questions.keys()):
+def validate_quiz_answers(questions: list[dict], answers: dict[str, int], *, complete: bool = True):
+    by_id = {q["id"]: q for q in questions}
+    if not set(answers) <= by_id.keys() or (complete and set(answers) != by_id.keys()):
         raise ValueError("请按当前测验的题目完整作答。")
     for question_id, index in answers.items():
-        if type(index) is not int or not 0 <= index < len(questions[question_id]["options"]):
+        if type(index) is not int or not 0 <= index < len(by_id[question_id]["options"]):
             raise ValueError("答案选项无效，请重新作答。")
 
 
-def grade(quiz_id: str, answers: dict[str, int]) -> dict:
-    validate_answers(quiz_id, answers)
-    quiz = get_quiz(quiz_id)
+def validate_answers(quiz_id: str, answers: dict[str, int], *, complete: bool = True):
+    validate_quiz_answers(get_quiz(quiz_id)["questions"], answers, complete=complete)
+
+
+def grade_quiz(quiz: dict, answers: dict[str, int]) -> dict:
+    validate_quiz_answers(quiz["questions"], answers)
     if not quiz["questions"]:
         raise ValueError("当前测验没有可用题目。")
     items = [
@@ -123,11 +133,11 @@ def grade(quiz_id: str, answers: dict[str, int]) -> dict:
     correct = sum(item["is_correct"] for item in items)
     score = (correct * 200 + len(items)) // (2 * len(items))
     return {
-        "quiz_id": quiz_id,
+        "quiz_id": quiz["id"],
         "kind": quiz["kind"],
         "topic": quiz["topic"],
         "unit_index": quiz["unit_index"],
-        "content_version": CONTENT_VERSION,
+        "content_version": quiz.get("content_version", CONTENT_VERSION),
         "scoring_version": SCORING_VERSION,
         "score": score,
         "correct": correct,
@@ -139,3 +149,7 @@ def grade(quiz_id: str, answers: dict[str, int]) -> dict:
         else score >= DEMO_POSTTEST_PASS_SCORE,
         "items": items,
     }
+
+
+def grade(quiz_id: str, answers: dict[str, int]) -> dict:
+    return grade_quiz(get_quiz(quiz_id), answers)

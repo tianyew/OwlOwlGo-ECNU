@@ -2,10 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.api.endpoints import auth, knowledge, learning, pretest
+from app.api.endpoints import auth, content, knowledge, learning, planning, pretest
 
 router = APIRouter()
 router.include_router(auth.router)
 router.include_router(learning.router)
+router.include_router(planning.router)
 router.include_router(knowledge.router)
 router.include_router(pretest.router)
+router.include_router(content.router)

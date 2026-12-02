@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { Diagnosis, Topic } from '../../shared/api/demo';
+import type { StudyPlan } from '../../shared/api/planning';
 import AppIcon from '../../shared/components/AppIcon.vue';
 const props = defineProps<{
   displayName?: string; setupComplete: boolean; assessmentDone: boolean;
-  answersCount: number; assessmentTotal?: number; readingDiagnosis?: string; plan?: Topic; completed: number[]; diagnosis?: Diagnosis; topics: Topic[];
+  answersCount: number; assessmentTotal?: number; readingDiagnosis?: string;
+  plan?: Topic; completed: number[]; diagnosis?: Diagnosis; topics: Topic[];
+  acceptedPlan?: StudyPlan | null;
 }>();
 const emit = defineEmits<{
   posttest: []; setup: []; learn: [index: number]; plan: []; analysis: []; profile: []; direction: [];
@@ -29,7 +32,7 @@ const setupCount = computed(() => Number(props.assessmentDone) + Number(Boolean(
       <section class="discover-section"><div class="home-section-title"><div><h2>中文，连接你喜欢的世界</h2></div></div><div class="discover-grid"><article v-for="topic in topics" :key="topic.id" :data-topic="topic.id" class="discover-card"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><h3>{{ topic.title }}</h3><p>{{ topic.description }}</p></article></div></section>
     </template>
     <template v-else-if="plan">
-      <article class="home-continue"><div><span class="home-kicker">{{ plan.title }}</span><h2>{{ nextUnit < 0 ? '每一次练习，都算数。' : plan.units[nextUnit].title }}</h2><p>{{ nextUnit < 0 ? '你已通过本方向的所有单元。接下来完成后测，或重温已学内容。' : plan.units[nextUnit].goal }}</p><div class="home-actions"><button class="primary" @click="nextUnit < 0 ? emit('posttest') : emit('learn', nextUnit)">{{ nextUnit < 0 ? '进入后测' : '继续学习' }} <AppIcon name="arrow" /></button><button class="secondary" @click="emit('plan')">查看学习规划</button></div></div><div class="home-progress"><div class="home-progress-ring" :style="{ '--progress': `${percent}%` }"><span><strong>{{ percent }}<small>%</small></strong><small>单元进度</small></span></div><p>{{ completed.length }} / {{ plan.units.length }} 个单元已完成</p></div></article>
+      <article class="home-continue"><div><span class="home-kicker">{{ plan.title }}</span><h2>{{ nextUnit < 0 ? '每一次练习，都算数。' : plan.units[nextUnit].title }}</h2><p>{{ nextUnit < 0 ? '你已通过本方向的所有单元。接下来完成后测，或重温已学内容。' : plan.units[nextUnit].goal }}</p><p v-if="acceptedPlan" class="muted">计划版本 {{ acceptedPlan.version }}{{ acceptedPlan.policy_label === 'legacy-preset-v0' ? ' · 预设快照' : '' }} · 已完成 {{ completed.length }} / {{ plan.units.length }}</p><div class="home-actions"><button class="primary" @click="nextUnit < 0 ? emit('posttest') : emit('learn', nextUnit)">{{ nextUnit < 0 ? '进入后测' : '继续学习' }} <AppIcon name="arrow" /></button><button class="secondary" @click="emit('plan')">查看学习规划</button></div></div><div class="home-progress"><div class="home-progress-ring" :style="{ '--progress': `${percent}%` }"><span><strong>{{ percent }}<small>%</small></strong><small>单元进度</small></span></div><p>{{ completed.length }} / {{ plan.units.length }} 个单元已完成</p></div></article>
       <div class="home-learning-layout">
         <section class="home-units" aria-labelledby="unit-path-title">
           <div class="home-section-title"><h2 id="unit-path-title">我的学习单元</h2><span class="count-badge">{{ completed.length }} / {{ plan.units.length }}</span></div>

@@ -3,10 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, type App } from 'vue';
 import AccountGate from '../src/features/auth/AccountGate.vue';
 import { AUTH_EXPIRED_EVENT, authApi, AuthError } from '../src/shared/api/auth';
+import { contentApi } from '../src/shared/api/content';
 vi.mock('../src/shared/api/auth', async (original) => {
   const module = await original<typeof import('../src/shared/api/auth')>();
   return { ...module, authApi: { me: vi.fn(), login: vi.fn(), register: vi.fn(), logout: vi.fn() } };
 });
+vi.mock('../src/shared/api/content', () => ({
+  contentApi: { access: vi.fn().mockResolvedValue({ can_import: false }) },
+}));
 let app: App;
 let host: HTMLDivElement;
 const user = { id: 'one', username: 'alice', display_name: '安娜' };
@@ -28,7 +32,11 @@ async function mount() {
   host = document.createElement('div'); document.body.appendChild(host);
   app = createApp(AccountGate); app.mount(host); await settle();
 }
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(authApi.me).mockRejectedValue(new AuthError('请登录', 401)); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(authApi.me).mockRejectedValue(new AuthError('请登录', 401));
+  vi.mocked(contentApi.access).mockResolvedValue({ can_import: false });
+});
 afterEach(() => { app?.unmount(); host?.remove(); });
 describe('account flow', () => {
   it('registers after confirmation, shows the account and logs out', async () => {

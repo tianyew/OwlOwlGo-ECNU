@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { Diagnosis } from '../../shared/api/curriculum';
+import { planApi, preferenceApi, newRequestId, type LearningPreferences, type StudyPlan, type SelfLevel } from '../../shared/api/planning';
 import { useLearningProgress } from './useLearningProgress';
 import ReviewQueue from './ReviewQueue.vue';
 import { learningApi, type ReviewItem, type StageReport } from '../../shared/api/learning';
@@ -23,8 +24,8 @@ const {
   state, choices, results, profile, topicCompletion, analysis, assessment, pretest, assessmentDone,
   acceptPretest, syncPretestProgress, updatePretest,
   loading, loadError, saving, grading, dirty, saveFailed, conflict, saveMessage,
-  analyzing, analysisError, blocked, busy, restoredKey,
-  restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis,
+  analyzing, analysisError, blocked: progressBlocked, busy, restoredKey, revision,
+  restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis, apply,
 } = useLearningProgress(() => props.userId);
 const view = ref<'home' | 'journey' | 'report' | 'profile' | 'review'>(props.userId ? 'home' : 'journey');
 const pretestBusy = ref(false);
@@ -50,7 +51,7 @@ const findCourse = (item: ReviewItem) => choices.value.find(topic => topic.id ==
 const previewCourse = computed(() => previewItem.value ? findCourse(previewItem.value) : undefined);
 let reportRequest = 0;
 let disposed = false;
-onBeforeUnmount(() => { disposed = true; });
+onBeforeUnmount(() => { disposed = true; emit('savingChange', false); });
 
 async function openStageReport(id: string) {
   const requestId = ++reportRequest;
@@ -91,6 +92,17 @@ const diagnosis = computed<Diagnosis | undefined>(() => assessment.value ? {
   score: assessment.value.score, correct: assessment.value.correct,
   advice: assessment.value.score >= 80 ? '可结合主题例句继续巩固本次规则。' : '建议复习前测错题，再结合主题例句练习。',
 } : undefined);
+const preferences = ref<LearningPreferences>({ version: 0, goal: '', self_reported_level: 'unknown', daily_minutes: null });
+const prefDraft = ref({ goal: '', self_reported_level: 'unknown' as SelfLevel, daily_minutes: null as number | null });
+const prefError = ref('');
+const prefBusy = ref(false);
+const candidate = ref<StudyPlan | null>(null);
+const currentPlan = ref<StudyPlan | null>(null);
+const previewing = ref(false);
+const planBusy = ref(false);
+const planError = ref('');
+const explanationBusy = ref(false);
+const blocked = computed(() => progressBlocked.value || planBusy.value || prefBusy.value);
 const heading = ref<HTMLElement>();
 const workspace = ref<HTMLElement>();
 const navActive = computed(() => view.value === 'home' ? 'home' : view.value === 'profile' || view.value === 'report' ? 'profile' : state.value.stage === 'topics' ? 'topics' : 'learn');
@@ -147,7 +159,7 @@ function goLearning() {
 }
 function openProfile() { view.value = 'profile'; void focusHeading(); }
 watch([view, () => state.value.stage, outcome], () => { void focusHeading(); });
-watch(restoredKey, () => { topicDraft.value = state.value.topic ?? ''; });
+watch(restoredKey, () => { topicDraft.value = state.value.topic ?? ''; void loadPlanning(); });
 watch([busy, pretestBusy], ([savingProgress, savingPretest]) => emit('savingChange', savingProgress || savingPretest));
 async function restart() {
   if (!window.confirm('重新测评会清空当前前测和方向设置。已提交的报告和学习记录会保留。确定继续吗？')) return;
@@ -156,13 +168,123 @@ async function restart() {
   }
 }
 async function focusHeading() { await nextTick(); (heading.value ?? workspace.value)?.focus(); window.scrollTo({ top: 0 }); }
-function selectTopic() { outcome.value = 'plan'; state.value.stage = 'topics'; view.value = 'journey'; void focusHeading(); }
-function confirm() {
-  if (!topicDraft.value || blocked.value) return;
-  state.value.topic = topicDraft.value; state.value.stage = 'plan';
-  openedUnit.value = 0; outcome.value = 'plan'; void focusHeading();
+function selectTopic() { outcome.value = 'plan'; state.value.stage = 'topics'; view.value = 'journey'; previewing.value = false; void focusHeading(); }
+async function loadPlanning() {
+  if (!props.userId) return;
+  try {
+    preferences.value = await preferenceApi.get();
+    if (preferences.value.version > 0) {
+      prefDraft.value = {
+        goal: preferences.value.goal,
+        self_reported_level: preferences.value.self_reported_level,
+        daily_minutes: preferences.value.daily_minutes,
+      };
+    }
+    const snapshot = await planApi.current();
+    currentPlan.value = snapshot.plan;
+    if (snapshot.candidate?.status === 'candidate') candidate.value = snapshot.candidate;
+  } catch { /* planning is additive; progress restore still succeeds */ }
 }
-function changeTopic() { topicDraft.value = state.value.topic ?? ''; outcome.value = 'plan'; selectTopic(); }
+const prefDirty = computed(() =>
+  prefDraft.value.goal.trim() !== preferences.value.goal
+  || prefDraft.value.self_reported_level !== preferences.value.self_reported_level
+  || prefDraft.value.daily_minutes !== preferences.value.daily_minutes,
+);
+async function savePreferences() {
+  if (prefBusy.value || !signedIn.value) return false;
+  prefError.value = '';
+  if (!prefDraft.value.goal.trim() || prefDraft.value.daily_minutes == null) {
+    prefError.value = '请填写学习目标和每天可用时间。'; return false;
+  }
+  prefBusy.value = true;
+  try {
+    preferences.value = await preferenceApi.save({
+      version: preferences.value.version,
+      goal: prefDraft.value.goal,
+      self_reported_level: prefDraft.value.self_reported_level,
+      daily_minutes: prefDraft.value.daily_minutes,
+    });
+    prefDraft.value.goal = preferences.value.goal;
+    return true;
+  } catch (reason) {
+    prefError.value = reason instanceof Error ? reason.message : '保存设置失败。';
+    return false;
+  } finally { prefBusy.value = false; }
+}
+const diagnosisId = computed(() =>
+  assessment.value?.submission_id ?? (pretest.value?.completed ? pretest.value.id : null),
+);
+async function generateArrangement() {
+  if (!topicDraft.value || blocked.value) return;
+  planError.value = '';
+  if (!signedIn.value) { planError.value = '请先登录后再生成安排。'; return; }
+  if (!diagnosisId.value) { planError.value = '请先完成前测后再生成安排。'; return; }
+  if (prefDirty.value || preferences.value.version === 0) {
+    const saved = await savePreferences();
+    if (!saved) return;
+  }
+  planBusy.value = true;
+  try {
+    const current = await planApi.current();
+    currentPlan.value = current.plan;
+    const created = await planApi.propose({
+      request_id: newRequestId(),
+      topic_id: topicDraft.value,
+      diagnosis_id: diagnosisId.value,
+      preferences_version: preferences.value.version,
+      base_plan_version: current.plan?.version ?? 0,
+    });
+    candidate.value = created;
+    previewing.value = true;
+    void loadExplanation(created.plan_id);
+    void focusHeading();
+  } catch (reason) {
+    planError.value = reason instanceof Error ? reason.message : '无法生成安排。';
+  } finally { planBusy.value = false; }
+}
+async function loadExplanation(planId: string) {
+  explanationBusy.value = true;
+  try {
+    const explanation = await planApi.explain(planId, newRequestId());
+    if (candidate.value?.plan_id === planId) candidate.value = { ...candidate.value, explanation };
+  } catch { /* rule copy is optional */ }
+  finally { explanationBusy.value = false; }
+}
+async function acceptCandidate() {
+  if (!candidate.value || blocked.value) return;
+  planBusy.value = true; planError.value = '';
+  try {
+    const current = await planApi.current();
+    const response = await planApi.accept(candidate.value.plan_id, {
+      request_id: newRequestId(),
+      base_plan_version: current.plan?.version ?? 0,
+      revision: revision.value,
+    });
+    await apply(response.progress);
+    currentPlan.value = response.plan;
+    candidate.value = null;
+    previewing.value = false;
+    openedUnit.value = 0;
+    topicDraft.value = response.plan.topic_id;
+    void focusHeading();
+  } catch (reason) {
+    planError.value = reason instanceof Error ? reason.message : '接受安排失败。';
+  } finally { planBusy.value = false; }
+}
+function cancelCandidate() {
+  candidate.value = null;
+  previewing.value = false;
+  planError.value = '';
+  if (state.value.topic) { state.value.stage = 'plan'; outcome.value = 'plan'; }
+  else { goHome(); }
+}
+function returnToTopics() { previewing.value = false; selectTopic(); }
+function confirm() { void generateArrangement(); }
+function openUnitById(unitId: string) {
+  const index = plan.value?.units.findIndex(unit => unit.id === unitId) ?? -1;
+  if (index >= 0) openPlan(index);
+}
+function changeTopic() { topicDraft.value = state.value.topic ?? topicDraft.value; outcome.value = 'plan'; selectTopic(); }
 function goHome() { view.value = 'home'; void focusHeading(); }
 function openPlan(index = 0) {
   if (!plan.value) return;
@@ -176,7 +298,6 @@ function retryPost() {
   quizViewKey.value++; openPost();
 }
 function finishSetup() { state.value.onboarding_complete = true; goHome(); }
-onBeforeUnmount(() => emit('savingChange', false));
 </script>
 <template>
   <div v-if="loading" class="workspace-loading" role="status"><span class="loading-orbit" aria-hidden="true"></span><h2>正在准备你的学习空间</h2><p>正在加载学习内容与进度…</p><div class="skeleton-lines" aria-hidden="true"><i></i><i></i><i></i></div></div>
@@ -202,7 +323,7 @@ onBeforeUnmount(() => emit('savingChange', false));
       <div class="workspace-toolbar"><strong>{{ pageTitle }}</strong><span class="sync-indicator" :class="{ warning: saveFailed, pending: dirty || saving || grading || pretestBusy }" role="status"><span aria-hidden="true">{{ saveFailed ? '!' : dirty || saving || grading || pretestBusy ? '◌' : '✓' }}</span>{{ !signedIn ? '游客浏览模式' : saveFailed ? '进度尚未保存' : grading ? '正在提交作答…' : pretestBusy ? '读写草稿请见前测页' : dirty || saving ? '正在保存进度…' : '进度已保存' }}</span></div>
     <div v-if="saveFailed" class="save-status" role="alert">{{ saveMessage }} <button v-if="!conflict && dirty" class="secondary" @click="flushSave">重试保存</button><button class="secondary" @click="restore">重新加载已保存进度</button></div>
     <fieldset class="journey-controls" :disabled="grading" style="border: 0; padding: 0; margin: 0; min-width: 0">
-    <HomeDashboard v-if="view === 'home'" :display-name="displayName" :topics="choices" :setup-complete="state.onboarding_complete" :assessment-done="assessmentDone" :answers-count="pretest?.answered ?? state.drafts.assessment?.answers.length ?? 0" :assessment-total="pretest?.total ?? (legacyPretest ? 8 : undefined)" :reading-diagnosis="pretest?.completed ? readingLabel(pretest.reading_level) : undefined" :plan="plan" :completed="state.completed[state.topic ?? ''] ?? []" :diagnosis="diagnosis" @setup="resumeLearning" @learn="openPlan" @plan="openPlan()" @analysis="view = 'report'" @profile="openProfile" @direction="changeTopic" @posttest="openPost" />
+    <HomeDashboard v-if="view === 'home'" :display-name="displayName" :topics="choices" :setup-complete="state.onboarding_complete" :assessment-done="assessmentDone" :answers-count="pretest?.answered ?? state.drafts.assessment?.answers.length ?? 0" :assessment-total="pretest?.total ?? (legacyPretest ? 8 : undefined)" :reading-diagnosis="pretest?.completed ? readingLabel(pretest.reading_level) : undefined" :plan="plan" :accepted-plan="currentPlan" :completed="state.completed[state.topic ?? ''] ?? []" :diagnosis="diagnosis" @setup="resumeLearning" @learn="openPlan" @plan="openPlan()" @analysis="view = 'report'" @profile="openProfile" @direction="changeTopic" @posttest="openPost" />
     <template v-else-if="view === 'review'">
       <section v-if="previewCourse" class="journey-panel">
         <button class="text-button" @click="previewItem = undefined">← 返回错题</button>
@@ -258,13 +379,41 @@ onBeforeUnmount(() => emit('savingChange', false));
       </section>
       <section v-else-if="outcome === 'posttest' && plan" class="journey-panel"><h1 ref="heading" tabindex="-1">{{ plan.title }} · 后测</h1><p>回顾当前方向的词句与情境，完成本卷全部题目后提交。</p><ServerUnitQuiz :key="plan.posttest_id + restoredKey + quizViewKey" :quiz-id="plan.posttest_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[plan.posttest_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /><div class="question-actions"><button class="secondary" @click="openPlan()">返回学习规划</button><button v-if="postResult && !state.drafts[plan.posttest_id]" class="primary" @click="openStageReport(postResult.submission_id)">查看学习报告 →</button></div></section>
       <section v-else class="journey-panel">
-        <div class="section-heading"><div><h1 ref="heading" tabindex="-1">{{ state.stage === 'topics' ? '想用汉语探索什么？' : plan?.title + ' · 学习规划' }}</h1></div></div>
+        <div class="section-heading"><div><h1 ref="heading" tabindex="-1">{{ previewing ? '候选学习安排 · 尚未生效' : state.stage === 'topics' ? '想用汉语探索什么？' : plan?.title + ' · 学习规划' }}</h1></div></div>
         <aside v-if="pretest?.completed" class="diagnosis-summary"><strong>{{ readingLabel(pretest.reading_level) }}</strong><button class="text-button" @click="view = 'report'">查看读写前测报告</button></aside>
         <aside v-else-if="diagnosis" class="diagnosis-summary"><strong>本次前测 {{ diagnosis.score }} / 100</strong><p>{{ diagnosis.advice }}</p></aside>
-        <template v-if="state.stage === 'topics'"><p>选择一个感兴趣的方向，以语言学习为主线。</p><fieldset class="topic-grid"><legend class="sr-only">学习方向</legend><label v-for="topic in choices" :key="topic.id" :data-topic="topic.id" class="topic-card" :class="{ selected: topicDraft === topic.id }"><input v-model="topicDraft" type="radio" name="topic" :value="topic.id"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><strong>{{ topic.title }}</strong><p>{{ topic.description }}</p><span class="topic-card-meta">{{ topic.units.length }} 个单元 <span>{{ topicDraft === topic.id ? '✓ 已选择' : '' }}</span></span></label></fieldset><div class="question-actions"><button class="secondary" :disabled="blocked" @click="restart">重新前测</button><button class="primary" :disabled="!topicDraft || blocked" @click="confirm">确认方向，查看学习规划 →</button></div></template>
+        <p v-if="planError" class="account-error" role="alert">{{ planError }}</p>
+        <template v-if="previewing && candidate">
+          <p>这份安排还没有生效。首页仍显示原来的学习计划。</p>
+          <p>方向：{{ choices.find(topic => topic.id === candidate?.topic_id)?.title }} · 目标：{{ candidate?.goal }} · 每天 {{ candidate?.daily_minutes }} 分钟</p>
+          <p v-if="explanationBusy">正在生成说明…</p>
+          <article v-if="candidate.explanation" class="plan-explanation">
+            <strong>{{ candidate.explanation.source === 'ai' ? 'AI 生成说明' : 'AI 说明暂不可用，以下为规则说明' }}</strong>
+            <p>{{ candidate.explanation.summary }}</p>
+          </article>
+          <ol class="plan-days">
+            <li v-for="day in candidate.days" :key="day.day_index">第 {{ day.day_index }} 天 · {{ day.total_minutes }} 分钟
+              <span v-for="unitId in day.unit_ids" :key="unitId">{{ candidate?.units.find(unit => unit.unit_id === unitId)?.title }}（{{ candidate?.units.find(unit => unit.unit_id === unitId)?.duration_minutes }} 分钟）</span>
+            </li>
+          </ol>
+          <div class="question-actions">
+            <button class="secondary" :disabled="blocked" @click="returnToTopics">返回修改</button>
+            <button class="secondary" :disabled="blocked" @click="cancelCandidate">取消</button>
+            <button class="primary" :disabled="blocked" @click="acceptCandidate">接受计划</button>
+          </div>
+        </template>
+        <template v-else-if="state.stage === 'topics'"><p>选择一个感兴趣的方向，以语言学习为主线。点选卡片不会替换已生效的计划。</p><p v-if="plan" class="muted">当前生效方向：{{ plan.title }}</p><fieldset class="topic-grid"><legend class="sr-only">学习方向</legend><label v-for="topic in choices" :key="topic.id" :data-topic="topic.id" class="topic-card" :class="{ selected: topicDraft === topic.id, current: plan?.id === topic.id }"><input v-model="topicDraft" type="radio" name="topic" :value="topic.id"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><strong>{{ topic.title }}</strong><p>{{ topic.description }}</p><span class="topic-card-meta">{{ topic.units.length }} 个单元 <span>{{ topicDraft === topic.id ? '✓ 已选择' : plan?.id === topic.id ? '当前计划' : '' }}</span></span></label></fieldset>
+          <form v-if="signedIn" class="preference-form" @submit.prevent="savePreferences">
+            <label>学习目标<input v-model="prefDraft.goal" maxlength="200" :disabled="prefBusy" placeholder="例如：学会旅行问路"></label>
+            <label>自报水平<select v-model="prefDraft.self_reported_level" :disabled="prefBusy"><option value="unknown">不确定</option><option value="beginner">初学</option><option value="basic">有基础</option><option value="intermediate">中级</option></select></label>
+            <label>每天分钟<input v-model.number="prefDraft.daily_minutes" type="number" min="10" max="120" step="1" :disabled="prefBusy" placeholder="10–120"></label>
+            <button class="secondary" type="submit" :disabled="prefBusy || blocked">{{ prefBusy ? '正在保存…' : '保存设置' }}</button>
+            <p v-if="prefError" class="account-error">{{ prefError }}</p>
+          </form>
+          <div class="question-actions"><button class="secondary" :disabled="blocked" @click="restart">重新前测</button><button v-if="!signedIn" class="primary" :disabled="!topicDraft" @click="confirm">登录继续</button><button v-else class="primary" :disabled="!topicDraft || blocked || !assessmentDone" @click="confirm">{{ planBusy ? '正在生成…' : '生成安排' }}</button></div></template>
         <template v-else-if="plan">
           <div v-if="!state.onboarding_complete && signedIn" class="setup-finish"><div><strong>你的第一份学习规划已准备好。</strong></div><button class="primary" :disabled="blocked" @click="finishSetup">完成设置，进入首页 →</button></div>
-          <p>本方向已完成 {{ (state.completed[plan.id] ?? []).length }} / {{ plan.units.length }} 个单元</p><details class="context-help"><summary>学习安排</summary><p>{{ plan.description }}</p><p>{{ plan.schedule }}</p></details><p v-if="topicCompletion[plan.id]">本方向已完成，欢迎继续复习。</p>
+          <p>本方向已完成 {{ (state.completed[plan.id] ?? []).length }} / {{ plan.units.length }} 个单元<span v-if="currentPlan"> · 计划版本 {{ currentPlan.version }}</span></p><details class="context-help"><summary>学习安排</summary><p>{{ currentPlan?.goal || plan.description }}</p><ol v-if="currentPlan"><li v-for="day in currentPlan.days" :key="day.day_index">第 {{ day.day_index }} 天（{{ day.total_minutes }} 分钟）<button v-for="unitId in day.unit_ids" :key="unitId" class="text-button" type="button" @click="openUnitById(unitId)">{{ currentPlan?.units.find(unit => unit.unit_id === unitId)?.title }}</button></li></ol><p v-else>{{ plan.schedule }}</p></details><p v-if="topicCompletion[plan.id]">本方向已完成，欢迎继续复习。</p>
           <nav class="pagination" aria-label="学习单元分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button class="secondary" :disabled="openedUnit === plan.units.length - 1" @click="turnUnit(openedUnit + 1)">下一单元 →</button></nav>
           <ol class="unit-list"><li v-for="{ unit, index } in [{ unit: plan.units[openedUnit], index: openedUnit }]" :key="plan.id + index"><article class="unit-page"><header class="unit-page-heading"><span class="unit-number">{{ (state.completed[plan.id] ?? []).includes(index) ? '✓' : index + 1 }}</span><span><strong>{{ unit.title }}</strong></span><span>{{ (state.completed[plan.id] ?? []).includes(index) ? '已完成 · 复习' : '开始学习' }}</span></header><div class="unit-detail"><h3>这一课，你可以做到</h3><p>{{ unit.goal }}</p><p><strong>词汇与拼音：</strong>{{ unit.words }}</p><div class="lesson-note"><strong>核心句型</strong><p>{{ unit.grammar }}</p><p>{{ unit.example }}</p></div><h3>走进真实情境</h3><div class="lesson-dialogue"><p v-for="(line, i) in unit.dialogue" :key="i">{{ line }}</p></div><h3>从理解到运用</h3><ol class="practice-tasks"><li v-for="task in unit.practices" :key="task">{{ task }}</li></ol><ServerUnitQuiz :key="unit.quiz_id + restoredKey" :quiz-id="unit.quiz_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[unit.quiz_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /></div></article></li></ol>
           <nav class="pagination" aria-label="单元底部分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button v-if="openedUnit < plan.units.length - 1" class="primary" @click="turnUnit(openedUnit + 1)">下一单元 →</button><button v-else class="primary" @click="openPost">进入后测 →</button></nav>

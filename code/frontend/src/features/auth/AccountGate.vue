@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { AUTH_EXPIRED_EVENT, authApi, AuthError, type User } from '../../shared/api/auth';
+import { contentApi } from '../../shared/api/content';
+import QuestionBank from '../content/QuestionBank.vue';
 defineProps<{ learningBusy?: boolean }>();
 const user = ref<User | null>(null);
+const canImport = ref(false);
+const showBank = ref(false);
 const loading = ref(true);
 const busy = ref(false);
 const showForm = ref(true);
@@ -52,11 +56,16 @@ async function focusFirstError() {
 }
 watch(username, () => { usernameError.value = ''; });
 function message(reason: unknown) { return reason instanceof Error ? reason.message : '操作失败，请重试。'; }
+async function refreshImportAccess() {
+  try { canImport.value = (await contentApi.access()).can_import; }
+  catch { canImport.value = false; }
+}
 async function restoreSession() {
   loading.value = true; error.value = '';
   try {
     user.value = await authApi.me();
     showForm.value = false;
+    await refreshImportAccess();
   }
   catch (reason) { if (!(reason instanceof AuthError && reason.status === 401)) error.value = message(reason); }
   finally { loading.value = false; }
@@ -64,6 +73,7 @@ async function restoreSession() {
 function sessionExpired() {
   if (!user.value) return;
   user.value = null; showForm.value = true; mode.value = 'login'; journeyKey.value++;
+  canImport.value = false; showBank.value = false;
   password.value = ''; confirmation.value = '';
   resetValidation();
   error.value = '登录已过期，请重新登录。已保存的学习记录会保留，未保存的操作需要重新完成。';
@@ -93,6 +103,7 @@ async function submit() {
       : await authApi.login(credentials);
     password.value = ''; confirmation.value = ''; showForm.value = false; journeyKey.value++;
     resetValidation();
+    await refreshImportAccess();
   } catch (reason) {
     if (mode.value === 'register' && reason instanceof AuthError && reason.status === 409) {
       usernameError.value = '该账号已被注册，请更换账号，或点击下方「已有账号？去登录」。';
@@ -106,6 +117,7 @@ async function logout() {
   busy.value = true; error.value = '';
   try {
     await authApi.logout(); user.value = null; showForm.value = true; mode.value = 'login';
+    canImport.value = false; showBank.value = false;
     username.value = ''; displayName.value = ''; password.value = ''; confirmation.value = '';
     resetValidation();
     journeyKey.value++;
@@ -124,6 +136,7 @@ function guest() {
     <div class="account-bar">
       <span v-if="user">你好，<strong>{{ user.display_name }}</strong> <small>@{{ user.username }}</small></span>
       <span v-else>游客体验</span>
+      <button v-if="user && canImport" class="secondary" :disabled="busy" @click="showBank = !showBank">{{ showBank ? '返回学习' : '题库管理' }}</button>
       <button v-if="user" class="secondary" :disabled="busy || learningBusy" @click="logout">{{ busy ? '正在退出…' : '退出登录' }}</button>
       <button v-else-if="!showForm" class="secondary" @click="showForm = true; error = ''">登录 / 注册</button>
     </div>
@@ -171,7 +184,7 @@ function guest() {
       <div class="account-links"><button class="secondary" :disabled="busy" @click="switchMode">{{ mode === 'register' ? '已有账号？去登录' : '没有账号？去注册' }}</button><button class="secondary" :disabled="busy" @click="guest">先以游客体验</button></div>
       </section>
     </div>
-    <div v-else :key="journeyKey"><slot :user="user" /></div>
+    <div v-else :key="journeyKey"><QuestionBank v-if="showBank" @close="showBank = false" /><slot v-else :user="user" /></div>
   </template>
 </template>
 

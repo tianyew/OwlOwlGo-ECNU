@@ -151,7 +151,7 @@ export function useLearningProgress(getUserId: () => string | undefined) {
     },
     updatePretest: (value: PretestSummary | null) => { pretest.value = value; },
     loading, loadError, saving, grading, dirty, saveFailed, conflict, saveMessage,
-    analyzing, analysisError, blocked, busy, restoredKey,
-    restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis,
+    analyzing, analysisError, blocked, busy, restoredKey, revision,
+    restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis, apply,
   };
 }

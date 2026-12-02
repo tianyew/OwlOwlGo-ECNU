@@ -40,3 +40,5 @@ class Settings(BaseSettings):
     owl_login_account_limit: int = Field(default=10, ge=1)
     owl_login_ip_limit: int = Field(default=60, ge=1)
     owl_register_ip_limit: int = Field(default=20, ge=1)
+    mongodb_uri: SecretStr = SecretStr("")
+    content_usernames: str = "admin"

@@ -17,7 +17,8 @@ it('uses server quizzes for every unit and post-test in all four directions', as
     if (topic.id !== 'travel') {
       await click(host, '修改学习方向');
       (host.querySelector(`input[value="${topic.id}"]`) as HTMLInputElement).click(); await settle();
-      await click(host, '确认方向');
+      await click(host, '生成安排');
+      await click(host, '接受计划');
     }
     for (const [index, unit] of topic.units.entries()) {
       expect(host.textContent).toContain(unit.example);
@@ -39,9 +40,9 @@ it('lets a guest preview the server curriculum without producing scores or profi
   app = createApp(LearningJourney); app.mount(host); await settle();
   await click(host, '先浏览学习方向');
   (host.querySelector('input[value="poetry"]') as HTMLInputElement).click(); await settle();
-  await click(host, '确认方向');
-  expect(host.textContent).toContain(topics[3].units[0].example);
-  expect(host.textContent).toContain('登录后可提交');
+  await click(host, '登录继续');
+  expect(host.textContent).toContain('请先登录后再生成安排');
+  expect(host.querySelectorAll('.topic-card')).toHaveLength(4);
   expect(learningApi.save).not.toHaveBeenCalled(); expect(learningApi.submit).not.toHaveBeenCalled();
 });
 
@@ -74,4 +75,15 @@ it('opens every lesson from the learning path while preserving completed units',
   }
   expect(store.saved.state.completed.travel).toEqual([0, 2]);
   expect(learningApi.submit).not.toHaveBeenCalled();
+});
+it('keeps the accepted plan until the learner confirms a new arrangement', async () => {
+  withAssessment(store.saved, 'travel'); store.saved.state.onboarding_complete = true;
+  app = createApp(LearningJourney, { userId: 'tester' }); app.mount(host); await settle();
+  await click(host.querySelector('.workspace-nav') as HTMLElement, '学习方向');
+  (host.querySelector('input[value="poetry"]') as HTMLInputElement).click(); await settle();
+  await click(host, '生成安排');
+  expect(host.textContent).toContain('尚未生效');
+  expect(store.saved.state.topic).toBe('travel');
+  await click(host, '取消');
+  expect(host.textContent).toContain(topics[0].units[0].title);
 });
