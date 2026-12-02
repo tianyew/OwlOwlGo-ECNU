@@ -137,7 +137,7 @@ OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + M
 | 证据 | 当前代码事实 | MongoDB待办 |
 | --- | --- | --- |
 | [依赖](../../code/backend/pyproject.toml)、[入口](../../code/backend/app/main.py) | FastAPI/Pydantic，数据库依赖仍为SQLAlchemy/psycopg；账号与RAG按旧连接装配 | 加PyMongo、MongoDB配置、连接生命周期及错误适配 |
-| [账号仓储](../../code/backend/app/db/repositories/accounts.py)、[旧实现](../../code/backend/app/db/repositories/postgres_accounts.py) | AccountRepository协议；PostgreSQL或JSON实现 | MongoDB账号、会话与限流，保留API和安全语义 |
+| [账号仓储](../../code/backend/app/db/repositories/accounts.py)、[MongoDB实现](../../code/backend/app/db/repositories/mongo_accounts.py) | AccountRepository协议；MongoDB实现，JSON保留作测试/导入兼容 | MongoDB账号、会话与限流，保留API和安全语义 |
 | [学习仓储](../../code/backend/app/db/repositories/learning.py) | JSON文件锁保障提交/进度原子更新；含判分和兼容规则 | 提取纯规则与协议，用副本集事务及revision条件更新 |
 | [知识仓储](../../code/backend/app/db/repositories/knowledge.py) | 已有pgvector入库/检索；RAG默认关闭 | Vector Search索引、分数映射、版本与权限复核 |
 | [Compose](../../infrastructure/compose.yaml)、[CI](../../.github/workflows/ci.yml) | 仍启动旧数据库，CI运行旧数据库测试 | 副本集、初始化、隔离fixture及真实搜索测试 |

@@ -1,3 +1,6 @@
+include:
+  - compose.mongodb.yaml
+
 services:
   frontend:
     build:
@@ -17,24 +20,17 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://owlowlgo:${POSTGRES_PASSWORD:-owlowlgo}@database:5432/owlowlgo
+      OWL_ACCOUNT_BACKEND: mongodb
+      MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in root .env}@mongodb:27017/${MONGODB_DATABASE:-owlowlgo}?replicaSet=owl-rs
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
     depends_on:
-      database-init:
+      mongodb-init:
         condition: service_completed_successfully
     volumes:
       - account_data:/app/local-data
 
-  database-init:
-    build:
-      context: ..
-      dockerfile: infrastructure/docker/backend.Dockerfile
-    environment:
-      DATABASE_URL: postgresql+psycopg://owlowlgo:${POSTGRES_PASSWORD:-owlowlgo}@database:5432/owlowlgo
-    command: ["python", "-m", "app.db.manage", "init"]
-    depends_on:
-      database:
-        condition: service_healthy
-
   database:
+    profiles: ["postgres"]
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: owlowlgo

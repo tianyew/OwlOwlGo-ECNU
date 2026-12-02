@@ -35,21 +35,25 @@ def throttle(request: Request, repo: AccountRepository, action: str, username: s
         )
 
 
-def new_session(user: dict, request: Request, response: Response, repo: AccountRepository):
+def new_session(
+    user: dict, request: Request, response: Response, repo: AccountRepository,
+    *, registering: bool = False,
+):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     lifetime = request.app.state.settings.owl_session_seconds
     old = request.cookies.get(COOKIE)
-    repo.save_session(
-        {
-            "_id": token_digest(token),
-            "user_id": user["_id"],
-            "created_at": now,
-            "expires_at": now + lifetime,
-        },
-        now,
-        replace=token_digest(old) if old else None,
-    )
+    session = {
+        "_id": token_digest(token),
+        "user_id": user["_id"],
+        "created_at": now,
+        "expires_at": now + lifetime,
+    }
+    replace = token_digest(old) if old else None
+    if registering:
+        repo.create_user_with_session(user, session, now, replace)
+    else:
+        repo.save_session(session, now, replace)
     response.set_cookie(
         COOKIE,
         token,
@@ -75,10 +79,9 @@ def register(body: Registration, request: Request, response: Response, repo: Rep
         "schema_version": 1,
     }
     try:
-        repo.create_user(user)
+        new_session(user, request, response, repo, registering=True)
     except DuplicateUsername:
         raise HTTPException(409, "该账号已被注册，请更换账号或登录。") from None
-    new_session(user, request, response, repo)
     return public_user(user)
 
 
