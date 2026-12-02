@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-flash"
     deepseek_timeout: float = Field(default=45, ge=1, le=120)
     database_url: SecretStr = SecretStr("")
+    # auto preserves JSON fixtures; DATABASE_URL is only used by RAG/import tools.
+    owl_account_backend: Literal["auto", "mongodb", "json"] = "auto"
+    mongodb_uri: SecretStr = SecretStr("")
+    mongodb_database: str = Field(default="owlowlgo", min_length=1)
+    mongodb_timeout_ms: int = Field(default=5000, ge=100, le=30000)
     rag_enabled: bool = False
     rag_ingest_user_ids: list[UUID] = Field(default_factory=list)
     rag_embedding_base_url: str = ""

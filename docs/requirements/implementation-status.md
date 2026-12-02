@@ -74,7 +74,7 @@
 | 覆盖率 | 未执行统计；后端环境未安装pytest-cov | **未测量** | 不写“已达到60%” |
 | CI | `.github/workflows/ci.yml`静态检查 | 现有前端安装/构建、后端语法检查；无pytest/Vitest/lint门禁 | 增加实际执行与报告归档 |
 | 跨系统测试 | `tests/e2e`、`contract`、`ai-evaluation`文件检查 | 主要是README，无完整可运行套件 | 补真实浏览器主链路及固定评测集 |
-| MongoDB与部署（目标） | 存储实现、迁移目录及Compose检查 | 当前账号为PostgreSQL/JSON适配、学习为JSON、RAG为pgvector；MongoDB代码与部署尚未接入 | A按[MongoDB计划](../software/mongodb-integration-plan.md)迁移公共基础；各模块负责自己的集合；线上部署仍待验收 |
+| MongoDB与部署（目标） | 存储实现、迁移目录及Compose检查 | 账号MongoDB仓储与部署已接入，PostgreSQL账号实现已删除；学习仍为JSON、RAG仍为pgvector | A按[MongoDB计划](../software/mongodb-integration-plan.md)迁移公共基础；各模块负责自己的集合；线上部署仍待验收 |
 | 性能、真机、可用性 | 本次未执行 | 未验证 | 第2周执行约定场景；不得据自动化用例数量推断用户完成率 |
 
 ## 4. 核对证据

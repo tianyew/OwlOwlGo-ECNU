@@ -3,3 +3,8 @@
 services:
   database:
     image: pgvector/pgvector:0.8.2-pg17
+    profiles: !reset []
+  backend:
+    depends_on:
+      database:
+        condition: service_healthy

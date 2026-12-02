@@ -5,7 +5,7 @@
 
 OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，目标是根据作答表现调整任务难度，并在合适时机提供渐进提示与讲解。项目采用 Vue 3 + TypeScript 前端和 Python + FastAPI 后端。
 
-**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、8 题拼音声调前测、4 个方向共 20 个单元、每个方向 10 题后测，以及基于真实作答的七维 × 六层证据画像。题库与课程由后端统一提供，登录用户的草稿、判分、完成记录和分析保存在 JSON 文件中。DeepSeek 可选用于前测建议，配置见[学习分析说明](docs/software/learning-agent.md)。操作与验收见[完整学习链路](docs/software/server-unit-demo.md)。RAG 基础检索模块已实现、默认关闭；LangGraph 和动态课程生成仍待实现。**正式数据库方案已统一为 MongoDB，代码迁移尚未实施**；当前账号与RAG仍使用旧数据库适配，学习仍为JSON。目标见[MongoDB接入计划](docs/software/mongodb-integration-plan.md)，当前运行见[迁移前说明](docs/software/current-storage-runtime.md)。
+**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、8 题拼音声调前测、4 个方向共 20 个单元、每个方向 10 题后测，以及基于真实作答的七维 × 六层证据画像。题库与课程由后端统一提供，登录用户的草稿、判分、完成记录和分析保存在 JSON 文件中。DeepSeek 可选用于前测建议，配置见[学习分析说明](docs/software/learning-agent.md)。操作与验收见[完整学习链路](docs/software/server-unit-demo.md)。RAG 基础检索模块已实现、默认关闭；LangGraph 和动态课程生成仍待实现。**账号已接入MongoDB，PostgreSQL版账号实现已删除**；RAG仍使用pgvector，学习仍为JSON。目标见[MongoDB接入计划](docs/software/mongodb-integration-plan.md)，账号运行见[账号说明](docs/software/accounts.md)。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@ OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，
 - Node.js 22+、npm 10+；
 - Python 3.12+。
 
-目标为 FastAPI + MongoDB（副本集），RAG使用MongoDB Vector Search。MongoDB驱动、连接配置、Compose和CI仍待实现，不能只修改连接串启动。下面的快速开始适用于当前迁移前代码；账号不依赖LLM。课程与题目浏览需要后端，游客可预览，登录后可提交测验。
+账号使用 FastAPI + MongoDB（副本集），RAG目前仍使用PostgreSQL/pgvector。MongoDB驱动、连接配置、Compose和CI已接入；账号不依赖LLM。课程与题目浏览需要后端，游客可预览，登录后可提交测验。
 
 ### 1. 获取代码
 
@@ -44,11 +44,11 @@ python -m venv .venv
 source .venv/bin/activate
 ```
 
-先按[迁移前运行说明](docs/software/current-storage-runtime.md)准备现有数据库和 `.env`，然后安装依赖、执行旧数据库初始化并启动。以下命令不接入MongoDB：
+先按[账号运行说明](docs/software/accounts.md)准备MongoDB副本集和 `.env`，然后安装依赖、执行MongoDB初始化并启动：
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m app.db.manage init
+python -m app.db.mongo_manage init
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
