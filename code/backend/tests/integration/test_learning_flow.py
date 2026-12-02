@@ -68,6 +68,76 @@ def test_entire_curriculum_uses_server_grading_and_produces_a_real_matrix(flow):
     assert client.get("/api/v1/learning/profile").json() == profile
 
 
+def test_posttest_draft_and_demo_passing_boundary(flow):
+    client, _, path, settings = flow
+    submit_quiz(client)
+    progress = choose_topic(client)
+    quiz_id = "post-travel"
+    questions = get_quiz(quiz_id)["questions"]
+    quiz_path = f"/api/v1/learning/quizzes/{quiz_id}"
+    draft = {
+        "content_version": 1,
+        "current": 3,
+        "answers": [{"question_id": questions[0]["id"], "selected_index": questions[0]["answer"]}],
+    }
+    progress["state"]["drafts"][quiz_id] = draft
+    assert client.put(PROGRESS, json={
+        "revision": progress["revision"], "state": progress["state"],
+    }).status_code == 200
+    restarted = TestClient(create_app(path, settings))
+    restarted.cookies.update(client.cookies)
+    restored = restarted.get(quiz_path).json()
+    assert restored["draft"] == draft
+    assert restored["result"] is None
+    assert [item["id"] for item in restored["questions"]] == [item["id"] for item in questions]
+    for count in (5, 6, 7):
+        answers = [
+            q["answer"] if index < count else (q["answer"] + 1) % len(q["options"])
+            for index, q in enumerate(questions)
+        ]
+        submitted = submit_quiz(restarted, quiz_id, answers)
+        result = submitted["result"]
+        assert result["score"] == count * 10
+        assert result["passed"] == (count >= 6)
+        assert not submitted["progress"]["topic_completion"]["travel"]
+        report = restarted.get(f"/api/v1/learning/submissions/{result['submission_id']}")
+        assert report.json()["result"]["score"] == count * 10
+
+
+def test_old_posttest_report_and_latest_wrong_queue(flow):
+    client, app, _, _ = flow
+    prefix = "/api/v1/learning"
+    submit_quiz(client)
+    choose_topic(client)
+    quiz_id = "post-travel"
+    questions = get_quiz(quiz_id)["questions"]
+    wrong = [(question["answer"] + 1) % len(question["options"]) for question in questions]
+    first = submit_quiz(client, quiz_id, wrong)["result"]
+    path = f"{prefix}/submissions/{first['submission_id']}"
+    queue = client.get(f"{prefix}/review-queue").json()["items"]
+    assert len(queue) == 10
+    assert {item["submission_id"] for item in queue} == {first["submission_id"]}
+    assert any(item["unit_id"] == "travel-0" for item in queue)
+    targeted = client.get(f"{prefix}/review-queue?targeted=true").json()
+    assert targeted["policy_version"] == "profile-review-v1"
+    assert "优先巩固" in targeted["items"][0]["reason"]
+    second = submit_quiz(client, quiz_id)["result"]
+    assert client.get(f"{prefix}/review-queue").json()["items"] == []
+    assert client.get(f"{prefix}/review-queue?targeted=true").json()["items"] == []
+    report = client.get(path).json()
+    assert report["result"]["score"] == 0
+    assert report["profile"]["latest_score"] == 100
+    assert [item["submission_id"] for item in client.get(f"{prefix}/posttest-history").json()] == [
+        second["submission_id"], first["submission_id"],
+    ]
+    other = TestClient(app)
+    assert other.post("/api/v1/auth/register", json={
+        "username": "other_learner", "password": "sample-password", "display_name": "Other",
+    }).status_code in (200, 201)
+    assert other.get(path).status_code == 404
+    assert other.get(f"{prefix}/review-queue").json()["items"] == []
+
+
 def test_progress_cannot_forge_pretest_or_learning_evidence(flow):
     client, _, _, _ = flow
     forged = LearningState().model_dump()

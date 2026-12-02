@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { Diagnosis } from '../../shared/api/curriculum';
 import { useLearningProgress } from './useLearningProgress';
+import ReviewQueue from './ReviewQueue.vue';
+import { learningApi, type ReviewItem, type StageReport } from '../../shared/api/learning';
 import PhoneticsDemo from '../phonetics/PhoneticsDemo.vue';
 import ReadingWritingPretest from '../pretest/ReadingWritingPretest.vue';
 import PretestHistory from '../pretest/PretestHistory.vue';
@@ -24,7 +26,7 @@ const {
   analyzing, analysisError, blocked, busy, restoredKey,
   restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis,
 } = useLearningProgress(() => props.userId);
-const view = ref<'home' | 'journey' | 'report' | 'profile'>(props.userId ? 'home' : 'journey');
+const view = ref<'home' | 'journey' | 'report' | 'profile' | 'review'>(props.userId ? 'home' : 'journey');
 const pretestBusy = ref(false);
 const legacyPretest = computed(() => Boolean(assessment.value || state.value.drafts.assessment));
 const navigationBusy = computed(() => grading.value || pretestBusy.value);
@@ -34,6 +36,57 @@ const topicDraft = ref('');
 const quizViewKey = ref(0);
 const plan = computed(() => choices.value.find(topic => topic.id === state.value.topic));
 const postResult = computed(() => plan.value ? results.value[plan.value.posttest_id] : undefined);
+const stageReport = ref<StageReport>();
+const reportId = ref('');
+const reportError = ref('');
+const reportLoading = ref(false);
+const history = ref<Awaited<ReturnType<typeof learningApi.posttestHistory>>>();
+const historyError = ref('');
+const historyLoading = ref(false);
+const reviewOrigin = ref<'profile' | 'journey'>('profile');
+const previewItem = ref<ReviewItem>();
+const findCourse = (item: ReviewItem) => choices.value.find(topic => topic.id === item.topic_id)
+  ?.units.find(unit => unit.id === item.unit_id || unit.quiz_id === `unit-${item.unit_id}`);
+const previewCourse = computed(() => previewItem.value ? findCourse(previewItem.value) : undefined);
+let reportRequest = 0;
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
+
+async function openStageReport(id: string) {
+  const requestId = ++reportRequest;
+  reportId.value = id;
+  stageReport.value = undefined;
+  reportError.value = '';
+  reportLoading.value = true;
+  outcome.value = 'final';
+  view.value = 'journey';
+  try {
+    const report = await learningApi.report(id);
+    if (requestId === reportRequest && !disposed) stageReport.value = report;
+  } catch (reason) {
+    if (requestId === reportRequest && !disposed) {
+      reportError.value = reason instanceof Error ? reason.message : '报告加载失败。';
+    }
+  } finally {
+    if (requestId === reportRequest && !disposed) reportLoading.value = false;
+  }
+}
+async function loadPosttestHistory() {
+  historyLoading.value = true;
+  historyError.value = '';
+  try {
+    history.value = await learningApi.posttestHistory();
+  } catch (reason) {
+    historyError.value = reason instanceof Error ? reason.message : '历史后测加载失败。';
+  } finally {
+    historyLoading.value = false;
+  }
+}
+function openReview(origin: 'profile' | 'journey') {
+  reviewOrigin.value = origin;
+  previewItem.value = undefined;
+  view.value = 'review';
+}
 const diagnosis = computed<Diagnosis | undefined>(() => assessment.value ? {
   score: assessment.value.score, correct: assessment.value.correct,
   advice: assessment.value.score >= 80 ? '可结合主题例句继续巩固本次规则。' : '建议复习前测错题，再结合主题例句练习。',
@@ -150,18 +203,60 @@ onBeforeUnmount(() => emit('savingChange', false));
     <div v-if="saveFailed" class="save-status" role="alert">{{ saveMessage }} <button v-if="!conflict && dirty" class="secondary" @click="flushSave">重试保存</button><button class="secondary" @click="restore">重新加载已保存进度</button></div>
     <fieldset class="journey-controls" :disabled="grading" style="border: 0; padding: 0; margin: 0; min-width: 0">
     <HomeDashboard v-if="view === 'home'" :display-name="displayName" :topics="choices" :setup-complete="state.onboarding_complete" :assessment-done="assessmentDone" :answers-count="pretest?.answered ?? state.drafts.assessment?.answers.length ?? 0" :assessment-total="pretest?.total ?? (legacyPretest ? 8 : undefined)" :reading-diagnosis="pretest?.completed ? readingLabel(pretest.reading_level) : undefined" :plan="plan" :completed="state.completed[state.topic ?? ''] ?? []" :diagnosis="diagnosis" @setup="resumeLearning" @learn="openPlan" @plan="openPlan()" @analysis="view = 'report'" @profile="openProfile" @direction="changeTopic" @posttest="openPost" />
-    <section v-else-if="view === 'profile' && profile" class="journey-panel"><button class="text-button" @click="goHome">← 返回首页</button><h1>我的学习画像</h1><LearnerProfile :profile="profile" /></section>
+    <template v-else-if="view === 'review'">
+      <section v-if="previewCourse" class="journey-panel">
+        <button class="text-button" @click="previewItem = undefined">← 返回错题</button>
+        <h1>{{ previewCourse.title }}</h1>
+        <p>原课程预览 · 只读</p>
+        <p>{{ previewCourse.goal }}</p><p>{{ previewCourse.words }}</p><p>{{ previewCourse.grammar }}</p>
+        <p>{{ previewCourse.example }}</p><p v-for="line in previewCourse.dialogue" :key="line">{{ line }}</p>
+        <p>如需正式学习，请返回学习规划并确认学习方向。</p>
+      </section>
+      <ReviewQueue v-show="!previewCourse" :course-available="item => Boolean(findCourse(item))"
+        @back="view = reviewOrigin" @course="previewItem = $event" @assessment="view = 'report'" />
+    </template>
+    <section v-else-if="view === 'profile' && profile" class="journey-panel">
+      <button class="text-button" @click="goHome">← 返回首页</button>
+      <h1>我的学习画像</h1>
+      <LearnerProfile :profile="profile" @review="openReview('profile')" @assessment="resumeLearning" @continue="openPlan()" />
+      <h2>历史后测报告</h2>
+      <button class="secondary" :disabled="historyLoading" @click="loadPosttestHistory">{{ historyLoading ? '正在加载…' : '查询历史后测' }}</button>
+      <p v-if="historyError" role="alert">{{ historyError }}</p>
+      <p v-else-if="history && !history.length">暂无正式后测记录。</p>
+      <ul v-else-if="history">
+        <li v-for="item in history" :key="item.submission_id">
+          <button class="text-button" @click="openStageReport(item.submission_id)">
+            {{ choices.find(topic => topic.id === item.topic)?.title ?? '方向后测' }} · {{ item.score }} 分 ·
+            {{ item.created_at ? new Date(item.created_at).toLocaleString() : '时间未知' }}
+          </button>
+        </li>
+      </ul>
+    </section>
     <PretestHistory v-else-if="view === 'report'" :current-id="pretest?.completed ? pretest.id : undefined" :legacy="assessment" @back="goHome">
       <template #legacy-analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template>
     </PretestHistory>
     <template v-else>
       <button v-if="signedIn" class="text-button back-home" :disabled="navigationBusy" @click="goHome">← 返回首页</button>
       <nav class="journey-steps" aria-label="学习流程"><span :aria-current="state.stage === 'assessment' ? 'step' : undefined">01 前测与诊断</span><span :aria-current="state.stage === 'topics' ? 'step' : undefined">02 选择方向</span><span :aria-current="state.stage === 'plan' && outcome === 'plan' ? 'step' : undefined">03 学习规划</span><span :aria-current="outcome === 'posttest' ? 'step' : undefined">04 后测</span><span :aria-current="outcome === 'final' ? 'step' : undefined">05 学习报告</span></nav>
-      <ReadingWritingPretest v-if="state.stage === 'assessment' && signedIn && !legacyPretest" :key="restoredKey" :disabled="blocked" :sync-progress="syncPretestProgress" @complete="selectTopic" @restart="restart" @history="view = 'report'" @busy="pretestBusy = $event" @draft="updatePretest" @submitted="acceptPretest" />
-      <PhoneticsDemo v-else-if="state.stage === 'assessment' && legacyPretest" :key="restoredKey" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts.assessment" :result="assessment" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" @complete="selectTopic" @restart="restart" @history="view = 'report'" @browse="selectTopic"><template #analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template></PhoneticsDemo>
-      <section v-else-if="state.stage === 'assessment'" class="journey-panel"><h1>中文读写前测</h1><p>登录后可以参加前测，保存答题进度和诊断报告。</p><button class="secondary" @click="selectTopic">先浏览学习方向 →</button></section>
-      <section v-else-if="outcome === 'final' && plan && postResult && profile" class="journey-panel"><FinalReport :topic="plan.title" :result="postResult" :assessment="assessment" :completed="(state.completed[plan.id] ?? []).length" :topic-complete="topicCompletion[plan.id] ?? false" :profile="profile" @plan="openPlan()" @retry="retryPost" /></section>
-      <section v-else-if="outcome === 'posttest' && plan" class="journey-panel"><h1 ref="heading" tabindex="-1">{{ plan.title }} · 后测</h1><p>回顾五个单元的词句理解与情境辨识，完成 10 道题后提交。</p><ServerUnitQuiz :key="plan.posttest_id + restoredKey + quizViewKey" :quiz-id="plan.posttest_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[plan.posttest_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /><div class="question-actions"><button class="secondary" @click="openPlan()">返回学习规划</button><button v-if="postResult && !state.drafts[plan.posttest_id]" class="primary" @click="outcome = 'final'">查看学习报告 →</button></div></section>
+      <ReadingWritingPretest v-if="state.stage === 'assessment' && outcome !== 'final' && signedIn && !legacyPretest" :key="restoredKey" :disabled="blocked" :sync-progress="syncPretestProgress" @complete="selectTopic" @restart="restart" @history="view = 'report'" @busy="pretestBusy = $event" @draft="updatePretest" @submitted="acceptPretest" />
+      <PhoneticsDemo v-else-if="state.stage === 'assessment' && outcome !== 'final' && legacyPretest" :key="restoredKey" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts.assessment" :result="assessment" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" @complete="selectTopic" @restart="restart" @history="view = 'report'" @browse="selectTopic"><template #analysis><LearningAnalysis :analysis="analysis" :assessment="assessment" :analyzing="analyzing" :error="analysisError" :signed-in="signedIn" :waiting="blocked" @retry="runAnalysis" /></template></PhoneticsDemo>
+      <section v-else-if="state.stage === 'assessment' && outcome !== 'final'" class="journey-panel"><h1>中文读写前测</h1><p>登录后可以参加前测，保存答题进度和诊断报告。</p><button class="secondary" @click="selectTopic">先浏览学习方向 →</button></section>
+      <section v-else-if="outcome === 'final'" class="journey-panel">
+        <p v-if="reportLoading" role="status">正在加载本次后测报告…</p>
+        <div v-else-if="reportError" role="alert">
+          {{ reportError }}
+          <button class="secondary" @click="openStageReport(reportId)">重试</button>
+          <button class="secondary" @click="openPost">返回后测</button>
+        </div>
+        <FinalReport v-else-if="stageReport"
+          :topic="choices.find(topic => topic.id === stageReport?.result.topic)?.title ?? '方向后测'"
+          :result="stageReport.result" :assessment="assessment" :completed="stageReport.completed_units"
+          :topic-complete="stageReport.topic_completion" :profile="stageReport.profile"
+          :can-retry="stageReport.result.topic === plan?.id"
+          @plan="openPlan()" @retry="retryPost" @review="openReview('journey')" />
+        <button v-else class="secondary" @click="openPost">请先完成后测</button>
+      </section>
+      <section v-else-if="outcome === 'posttest' && plan" class="journey-panel"><h1 ref="heading" tabindex="-1">{{ plan.title }} · 后测</h1><p>回顾当前方向的词句与情境，完成本卷全部题目后提交。</p><ServerUnitQuiz :key="plan.posttest_id + restoredKey + quizViewKey" :quiz-id="plan.posttest_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[plan.posttest_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /><div class="question-actions"><button class="secondary" @click="openPlan()">返回学习规划</button><button v-if="postResult && !state.drafts[plan.posttest_id]" class="primary" @click="openStageReport(postResult.submission_id)">查看学习报告 →</button></div></section>
       <section v-else class="journey-panel">
         <div class="section-heading"><div><h1 ref="heading" tabindex="-1">{{ state.stage === 'topics' ? '想用汉语探索什么？' : plan?.title + ' · 学习规划' }}</h1></div></div>
         <aside v-if="pretest?.completed" class="diagnosis-summary"><strong>{{ readingLabel(pretest.reading_level) }}</strong><button class="text-button" @click="view = 'report'">查看读写前测报告</button></aside>
@@ -173,7 +268,7 @@ onBeforeUnmount(() => emit('savingChange', false));
           <nav class="pagination" aria-label="学习单元分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button class="secondary" :disabled="openedUnit === plan.units.length - 1" @click="turnUnit(openedUnit + 1)">下一单元 →</button></nav>
           <ol class="unit-list"><li v-for="{ unit, index } in [{ unit: plan.units[openedUnit], index: openedUnit }]" :key="plan.id + index"><article class="unit-page"><header class="unit-page-heading"><span class="unit-number">{{ (state.completed[plan.id] ?? []).includes(index) ? '✓' : index + 1 }}</span><span><strong>{{ unit.title }}</strong></span><span>{{ (state.completed[plan.id] ?? []).includes(index) ? '已完成 · 复习' : '开始学习' }}</span></header><div class="unit-detail"><h3>这一课，你可以做到</h3><p>{{ unit.goal }}</p><p><strong>词汇与拼音：</strong>{{ unit.words }}</p><div class="lesson-note"><strong>核心句型</strong><p>{{ unit.grammar }}</p><p>{{ unit.example }}</p></div><h3>走进真实情境</h3><div class="lesson-dialogue"><p v-for="(line, i) in unit.dialogue" :key="i">{{ line }}</p></div><h3>从理解到运用</h3><ol class="practice-tasks"><li v-for="task in unit.practices" :key="task">{{ task }}</li></ol><ServerUnitQuiz :key="unit.quiz_id + restoredKey" :quiz-id="unit.quiz_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[unit.quiz_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /></div></article></li></ol>
           <nav class="pagination" aria-label="单元底部分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button v-if="openedUnit < plan.units.length - 1" class="primary" @click="turnUnit(openedUnit + 1)">下一单元 →</button><button v-else class="primary" @click="openPost">进入后测 →</button></nav>
-          <article class="posttest-entry"><div><h2>学习之后，看看掌握了多少。</h2><p>可先尝试后测了解待复习内容；方向完成需要五个单元均通过，且后测曾达到 60 分。</p></div><button class="primary" @click="openPost">{{ postResult ? '查看后测结果' : '开始后测' }} →</button></article>
+          <article class="posttest-entry"><div><h2>学习之后，看看掌握了多少。</h2><p>可先尝试后测了解待复习内容；方向完成需要五个单元均通过，且曾通过方向后测。</p></div><button class="primary" @click="openPost">{{ postResult ? '查看后测结果' : '开始后测' }} →</button></article>
           <nav class="plan-tools" aria-label="学习管理">
             <button class="plan-tool" @click="changeTopic"><AppIcon name="compass" /><span>修改学习方向</span></button>
             <button v-if="signedIn" class="plan-tool plan-tool-profile" @click="openProfile"><AppIcon name="chart" /><span>查看学习画像</span></button>
@@ -186,7 +281,7 @@ onBeforeUnmount(() => emit('savingChange', false));
     </div>
   </div>
   <StudyCompanion
-    v-if="!signedIn || view !== 'journey' || state.stage !== 'assessment' || legacyPretest"
+    v-if="(view !== 'journey' || outcome !== 'posttest') && (!signedIn || view !== 'journey' || state.stage !== 'assessment' || legacyPretest)"
     :context="companionContext"
   />
 </template>

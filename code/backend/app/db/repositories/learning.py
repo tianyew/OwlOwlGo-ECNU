@@ -297,7 +297,9 @@ class JsonLearningRepository(JsonFileStore):
                 "topic_completion": {
                     topic: len(completed.get(topic, [])) == 5
                     and any(
-                        result["quiz_id"] == f"post-{topic}" and result["passed"]
+                        result["kind"] == "posttest"
+                        and result["topic"] == topic
+                        and result["passed"]
                         for result in record["submissions"].values()
                     )
                     for topic in TOPIC_IDS
