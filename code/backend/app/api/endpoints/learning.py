@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.dependencies import OptionalUser, User, same_origin
+from app.core.errors import ApiError
 from app.db.repositories.learning import (
     ProgressConflict,
     UnitSubmissionConflict,
@@ -20,6 +21,7 @@ from app.domain.learner.evidence import evidence
 from app.domain.learner.profile import formal_records, latest_wrong
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
+from app.schemas.content import AttemptDraft, QuizAttemptRequest
 from app.schemas.learning import SaveProgress
 from app.schemas.unit_quiz import ResetAssessment, SubmitUnitQuiz
 
@@ -54,15 +56,35 @@ def quiz_payload(quiz_id, request, user):
         quiz = get_quiz(quiz_id)
     except KeyError:
         raise HTTPException(404, "测验不存在。") from None
-    if not quiz["questions"]:
+    questions = public_questions(quiz_id)
+    source = "catalog"
+    pause_reason = None
+    attempt_id = None
+    if user and quiz["kind"] == "unit":
+        overlay = request.app.state.questions.learner_unit_quiz(user.id, quiz)
+        if overlay is not None:
+            questions = overlay["questions"]
+            source = "published_bank"
+            pause_reason = overlay.get("pause_reason")
+            attempt_id = overlay.get("attempt_id")
+    if not questions:
         raise HTTPException(422, "当前测验没有可用题目。")
     record = request.app.state.learning.get(user.id) if user else None
+    draft = record["state"].get("drafts", {}).get(quiz_id) if record else None
+    if user and quiz["kind"] == "unit":
+        snapshot = request.app.state.questions.snapshot_for(user.id, quiz_id)
+        if snapshot and snapshot.get("draft"):
+            draft = snapshot["draft"]
     return {
         **{key: quiz[key] for key in ("id", "kind", "title", "topic", "unit_index")},
         "content_version": CONTENT_VERSION,
-        "questions": public_questions(quiz_id),
+        "questions": questions,
+        "question_source": source,
+        "attempt_id": attempt_id,
+        "pause_reason": pause_reason,
+        "total": len(questions),
         "result": latest_results(record).get(quiz_id) if record else None,
-        "draft": record["state"].get("drafts", {}).get(quiz_id) if record else None,
+        "draft": draft,
         "unit_completed": bool(
             record
             and quiz["kind"] == "unit"
@@ -76,14 +98,42 @@ def read_quiz(quiz_id: str, request: Request, user: OptionalUser):
     return quiz_payload(quiz_id, request, user)
 
 
+@router.post("/quiz-attempts", dependencies=[Depends(same_origin)])
+def create_learning_attempt(body: QuizAttemptRequest, request: Request, user: User):
+    from app.api.endpoints.content import create_quiz_attempt
+
+    return create_quiz_attempt(body, request, user)
+
+
+@router.get("/quiz-attempts/{attempt_id}")
+def read_learning_attempt(attempt_id: str, request: Request, user: User):
+    return request.app.state.questions.get_attempt(attempt_id, user.id)
+
+
+@router.put("/quiz-attempts/{attempt_id}/draft", dependencies=[Depends(same_origin)])
+def save_learning_attempt_draft(
+    attempt_id: str, body: AttemptDraft, request: Request, user: User
+):
+    return request.app.state.questions.save_draft(attempt_id, user.id, body.model_dump())
+
+
 def submit(quiz_id, body, request, user):
     answers = {item.question_id: item.selected_index for item in body.answers}
     if len(answers) != len(body.answers):
         raise HTTPException(422, "请勿重复提交同一道题。")
+    snapshot = request.app.state.questions.frozen_quiz(user.id, quiz_id)
+    if snapshot and snapshot.get("status") == "paused":
+        raise ApiError(422, snapshot.get("pause_reason") or "本题已停用。", "attempt_paused")
     repo = request.app.state.learning
     try:
         response = repo.submit_quiz(
-            user.id, quiz_id, str(body.submission_id), body.content_version, answers, body.revision
+            user.id,
+            quiz_id,
+            str(body.submission_id),
+            body.content_version,
+            answers,
+            body.revision,
+            quiz_snapshot=snapshot if snapshot and snapshot.get("questions") else None,
         )
     except KeyError:
         raise HTTPException(404, "测验不存在。") from None
@@ -91,6 +141,8 @@ def submit(quiz_id, body, request, user):
         raise conflict(exc) from None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
+    if snapshot:
+        request.app.state.questions.mark_submitted(user.id, quiz_id, response["result"])
     response["progress"] = repo.without_unit_history(response["progress"])
     return response
 

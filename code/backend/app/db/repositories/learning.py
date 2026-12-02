@@ -6,7 +6,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.db.json_store import JsonFileStore
-from app.domain.content.catalog import CONTENT_VERSION, TOPIC_IDS, get_quiz, grade, validate_answers
+from app.domain.content.catalog import (
+    CONTENT_VERSION,
+    TOPIC_IDS,
+    get_quiz,
+    grade,
+    grade_quiz,
+    validate_answers,
+)
 from app.domain.learner.evidence import fingerprint
 from app.domain.learner.pretest import grade as grade_pretest
 from app.domain.learner.pretest import new_blueprint, public_attempt, public_report, validate_draft
@@ -205,10 +212,13 @@ class JsonLearningRepository(JsonFileStore):
             self._write(data)
             return record
 
-    def submit_quiz(self, user_id, quiz_id, submission_id, version, answers, revision):
-        if version != CONTENT_VERSION:
+    def submit_quiz(
+        self, user_id, quiz_id, submission_id, version, answers, revision, quiz_snapshot=None
+    ):
+        expected = (quiz_snapshot or {}).get("content_version", CONTENT_VERSION)
+        if version != expected:
             raise UnitSubmissionConflict("题目版本已更新，请重新加载测验。")
-        result = grade(quiz_id, answers)
+        result = grade_quiz(quiz_snapshot, answers) if quiz_snapshot else grade(quiz_id, answers)
         with self.lock:
             data = self._read()
             record = data["progress"].get(user_id, self.normalize(self.empty()))

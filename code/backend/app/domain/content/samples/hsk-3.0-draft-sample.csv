@@ -1,0 +1,5 @@
+external_id,version,standard_id,level,skill,question_type,syllabus_reference,knowledge_points,prompt,options_json,answer_json,explanation,material_id,part_id,material_order,audio_path,image_paths_json,transcript,source,usage_basis,author,topic_ids,unit_ids,allowed_uses
+travel-hsk1-loc-1,1,hsk-3.0-draft,1,reading,single_choice,HSK 3.0 一等词汇 / 问路,问路;方位,请问，车站在哪儿？,"[""在左边"", ""多少钱"", ""我叫车站""]",0,方位问句询问地点，不能用价格或自我介绍代替。,,,,,[],,team,original,content,travel,travel-0,unit
+travel-hsk1-loc-2,1,hsk-3.0-draft,1,reading,single_choice,HSK 3.0 一等词汇 / 旁边,方位;附近,地铁站在银行的哪一边？,"[""右边"", ""多少岁"", ""谢谢你""]",0,用左边/右边说明相对位置。,,,,,[],,team,original,content,travel,travel-0,unit
+travel-hsk1-loc-3,1,hsk-3.0-draft,1,reading,single_choice,HSK 3.0 一等任务 / 礼貌问路,请问;谢谢,问路结束后常用哪一句？,"[""谢谢！"", ""多少钱？"", ""我叫小明。""]",0,礼貌问路后致谢。,,,,,[],,team,original,content,travel,travel-0,unit
+daily-hsk1-food-1,1,hsk-3.0-draft,1,reading,single_choice,HSK 3.0 一等话题 / 点餐,点餐;想要,在餐厅想点一杯水，可以说？,"[""请给我一杯水。"", ""车站在哪儿？"", ""我住酒店。""]",0,点餐用“请给我……”。,,,,,[],,team,original,content,daily,daily-0,unit

@@ -15,10 +15,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.router import router
 from app.core.config import Settings
+from app.core.errors import ApiError, api_error_response
 from app.core.logging import configure_logging, request_route
 from app.core.security import hash_password
 from app.db.mongo import check_schema as check_mongo_schema
-from app.db.mongo import mongo_client
+from app.db.mongo import ensure_content_indexes, mongo_client, open_content_db
 from app.db.repositories.accounts import (
     AccountStorageUnavailable,
     DuplicateUsername,
@@ -28,9 +29,13 @@ from app.db.repositories.companion import (
     MongoCompanionRepository,
     UnavailableCompanionRepository,
 )
+from app.db.repositories.content_imports import ImportRepository
 from app.db.repositories.knowledge import PostgresKnowledgeRepository
 from app.db.repositories.learning import JsonLearningRepository
 from app.db.repositories.mongo_accounts import MongoAccountRepository
+from app.db.repositories.plans import PlanRepository
+from app.db.repositories.preferences import PreferenceRepository
+from app.db.repositories.questions import QuestionRepository
 from app.db.session import database_engine
 from app.domain.intervention.content import SamplePracticeContent
 from app.integrations.embedding.client import CompatibleEmbedder
@@ -108,6 +113,22 @@ def create_app(
         settings.owl_learning_file
         or (data_path or settings.owl_account_file).with_name("learning.json")
     )
+    if mongo_db is not None:
+        ensure_content_indexes(mongo_db)
+        application.state.mongo_client = client
+        content_db = mongo_db
+    else:
+        content_client, content_db = open_content_db(None)
+        ensure_content_indexes(content_db)
+        application.state.mongo_client = content_client
+    application.state.content_db = content_db
+    application.state.preferences = PreferenceRepository(content_db)
+    application.state.plans = PlanRepository(content_db)
+    application.state.content_imports = ImportRepository(content_db)
+    application.state.questions = QuestionRepository(content_db)
+    application.state.content_usernames = [
+        name.strip() for name in settings.content_usernames.split(",")
+    ]
     model = DeepSeekClient(settings)
     application.state.agents = AgentDispatcher([AssessmentAgent(model)])
     application.state.writing_feedback = WritingFeedbackAgent(model)
@@ -122,6 +143,10 @@ def create_app(
         lambda user_id: guard_learning(application.state.learning, user_id),
     )
     application.include_router(router)
+
+    @application.exception_handler(ApiError)
+    async def coded_error(_request, exc: ApiError):
+        return api_error_response(exc)
 
     @application.exception_handler(CompanionError)
     async def companion_error(request, exc):
@@ -140,10 +165,21 @@ def create_app(
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
+        if request.url.path.endswith("/preferences"):
+            first = exc.errors()[0]
+            field = str(first.get("loc", ["goal"])[-1])
+            message = str(first.get("msg", "学习设置不合法。"))
+            if message.startswith("Value error, "):
+                message = message.removeprefix("Value error, ")
+            return JSONResponse(
+                status_code=422, content={"detail": message, "code": f"invalid_{field}"}
+            )
         if request.url.path.startswith("/api/v1/knowledge/"):
             return JSONResponse(status_code=422, content={"detail": "知识库请求格式不正确。"})
         # Never echo submitted password values in validation errors.
-        if request.url.path.startswith("/api/v1/learning/"):
+        if request.url.path.startswith("/api/v1/learning/") or request.url.path.startswith(
+            "/api/v1/content/"
+        ):
             return JSONResponse(
                 status_code=422, content={"detail": "学习请求格式不正确，请检查题目与答案后重试。"}
             )
