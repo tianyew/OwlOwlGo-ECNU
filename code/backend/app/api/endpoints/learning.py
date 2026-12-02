@@ -9,9 +9,15 @@ from app.db.repositories.learning import (
     analysis_source,
     latest_results,
 )
-from app.domain.content.catalog import CONTENT_VERSION, QUIZZES, get_quiz, public_catalog, public_questions
-from app.domain.learner.profile import formal_records, latest_wrong
+from app.domain.content.catalog import (
+    CONTENT_VERSION,
+    QUIZZES,
+    get_quiz,
+    public_catalog,
+    public_questions,
+)
 from app.domain.learner.evidence import evidence
+from app.domain.learner.profile import formal_records, latest_wrong
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
 from app.schemas.learning import SaveProgress
