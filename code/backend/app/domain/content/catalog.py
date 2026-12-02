@@ -1,8 +1,11 @@
 """Single versioned source for lessons, assessments and objective scoring."""
 
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
+
+from app.domain.content.posttest_bank import form_id, load_forms
 
 ROOT = Path(__file__).resolve().parent
 CATALOG = json.loads((ROOT / "curriculum.json").read_text(encoding="utf-8"))
@@ -51,6 +54,16 @@ for topic in CATALOG["topics"]:
     }
 
 
+POSTTEST_IDS = {topic: f"post-{topic}" for topic in TOPIC_IDS}
+if bank_path := os.getenv("OWL_LOCAL_POSTTEST_BANK"):
+    for topic, questions in load_forms(Path(bank_path), TOPIC_IDS).items():
+        if len(questions) < 10:
+            questions = []
+        quiz_id = form_id(topic, questions)
+        QUIZZES[quiz_id] = {**QUIZZES[POSTTEST_IDS[topic]], "id": quiz_id, "questions": questions}
+        POSTTEST_IDS[topic] = quiz_id
+
+
 def get_quiz(quiz_id: str) -> dict:
     if quiz_id not in QUIZZES:
         raise KeyError("测验不存在。")
@@ -61,7 +74,7 @@ def public_catalog() -> dict:
     topics = deepcopy(CATALOG["topics"])
     for topic in topics:
         topic.pop("posttest")
-        topic["posttest_id"] = f"post-{topic['id']}"
+        topic["posttest_id"] = POSTTEST_IDS[topic["id"]]
         topic["schedule"] = (
             "建议分 5 次学习，每次 20–25 分钟：认读词句 → 情境对话 → 迁移练习 → 单元小测。"
             "次日复习错题，完成方向学习后进行后测。"

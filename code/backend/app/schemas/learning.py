@@ -36,7 +36,7 @@ class Quiz(BaseModel):
 
 class PracticeAttempt(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    answers: list[Annotated[int, Field(strict=True, ge=-1, le=2)]] = Field(
+    answers: list[Annotated[int, Field(strict=True, ge=-1, le=3)]] = Field(
         default_factory=list, max_length=10
     )
     submitted: bool = False

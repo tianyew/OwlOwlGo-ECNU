@@ -1,5 +1,16 @@
 # Backend
 
+## 本地阅读题库后测
+
+在启动后端的 PowerShell 中设置增强版题库的实际路径：
+
+```powershell
+$env:OWL_LOCAL_POSTTEST_BANK = 'C:\path\成人二语汉语学习抽样题库_700篇_增强版.json'
+.\.venv\Scripts\python.exe -X utf8 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+后测按方向选取 10 道格式可解析的单选题，每篇材料最多一题。题量不足时，该方向会提示没有可用试卷。题目按内容标识生成固定试卷，可恢复同版草稿。请在有未交卷草稿时保留同一份题库配置。已有提交的报告继续从原结果快照读取。未设置此变量时使用内置演示题。该入口用于本地验收，原始题库放在仓库外。
+
 OwlOwlGo 后端目标使用 FastAPI、Pydantic、PyMongo和MongoDB副本集。**MongoDB迁移尚未实施**：当前账号和RAG仍为旧数据库适配，学习进度仍是JSON。配置、依赖与应用接线需按[MongoDB接入计划](../../docs/software/mongodb-integration-plan.md)实现，不能仅修改连接串。
 
 注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。目标账号契约见[账号说明](../../docs/software/accounts.md)；当前启动、导入和测试参数见[迁移前说明](../../docs/software/current-storage-runtime.md)。默认pytest不能证明MongoDB已接入。
