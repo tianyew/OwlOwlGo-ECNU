@@ -1,0 +1,124 @@
+{
+  "version": "hsk30-reading-writing-1",
+  "scoring": {"version": "reading-writing-rules-1", "reading_min_fraction": [2, 3]},
+  "standard": "新版 HSK 考试大纲（2025-11）",
+  "scope": "阅读参考 HSK 一级至四级，写作覆盖基础书写、句子和段落。",
+  "questions": [
+    {
+      "id": "rw-r1-1", "skill": "reading", "level": 1, "kind": "choice",
+      "material": "汉语课｜星期一 上午九点｜101 教室",
+      "prompt_en": "Where is the Chinese class?",
+      "prompt": "汉语课在哪儿？", "options": ["101 教室", "图书馆", "学校门口"],
+      "answer": 0, "explanation": "课表上直接写了上课地点是 101 教室。", "reference": "任务大纲第 4–5 页 · 介绍学习情况"
+    },
+    {
+      "id": "rw-r1-2", "skill": "reading", "level": 1, "kind": "choice",
+      "material": "苹果 5 元｜牛奶 8 元｜茶 6 元",
+      "prompt_en": "Which item costs eight yuan?",
+      "prompt": "什么东西八元？", "options": ["苹果", "牛奶", "茶"],
+      "answer": 1, "explanation": "商品名后面的数字是价格，牛奶对应八元。", "reference": "任务大纲第 4 页 · 问答商品信息"
+    },
+    {
+      "id": "rw-r1-3", "skill": "reading", "level": 1, "kind": "choice",
+      "material": "电影：今天下午三点",
+      "prompt_en": "What time does the movie start?",
+      "prompt": "电影几点开始？", "options": ["上午三点", "下午两点", "下午三点"],
+      "answer": 2, "explanation": "通知写的是今天下午三点。", "reference": "任务大纲第 2 页 · 问答事件信息"
+    },
+    {
+      "id": "rw-r2-1", "skill": "reading", "level": 2, "kind": "choice",
+      "material": "今天下雨，我们不去公园了，改在学校见面。",
+      "prompt_en": "Why did they change the meeting place to the school?",
+      "prompt": "为什么改在学校见面？", "options": ["因为下雨", "因为公园太远", "因为要上课"],
+      "answer": 0, "explanation": "前半句的下雨说明了为什么不去公园。", "reference": "任务大纲第 6 页 · 问答事件情况"
+    },
+    {
+      "id": "rw-r2-2", "skill": "reading", "level": 2, "kind": "choice",
+      "material": "红色的杯子在桌子上。蓝色的杯子在桌子下面，也比红色的小。",
+      "prompt_en": "Which cup is smaller?",
+      "prompt": "哪个杯子比较小？", "options": ["红色的杯子", "蓝色的杯子", "两个一样大"],
+      "answer": 1, "explanation": "最后一句说蓝色的杯子比红色的小。", "reference": "任务大纲第 6 页 · 问答物品情况"
+    },
+    {
+      "id": "rw-r2-3", "skill": "reading", "level": 2, "kind": "choice",
+      "material": "小林原来每天坐公共汽车去学校。她现在住得很近，早上走路去学校。",
+      "prompt_en": "How does Xiaolin get to school now?",
+      "prompt": "小林现在怎么去学校？", "options": ["坐公共汽车", "坐地铁", "走路"],
+      "answer": 2, "explanation": "题目问现在，第二句说她走路去学校。", "reference": "任务大纲第 8 页 · 问答出行情况"
+    },
+    {
+      "id": "rw-r3-1", "skill": "reading", "level": 3, "kind": "choice",
+      "material": "我昨天在图书馆二楼丢了一个黑色的书包，里面有两本书和一把钥匙。找到的同学，请把书包交给一楼的老师。谢谢！",
+      "prompt_en": "What is the main purpose of this message?",
+      "prompt": "这段话主要是为了什么？", "options": ["请同学还书", "请人帮忙找书包", "介绍图书馆"],
+      "answer": 1, "explanation": "前面说明书包丢了，后面请找到的人把书包交给老师。", "reference": "任务大纲第 11 页 · 交流、处理日常事务"
+    },
+    {
+      "id": "rw-r3-2", "skill": "reading", "level": 3, "kind": "choice",
+      "material": "同学们好！周五下午我们在教室看电影。电影开始前，每个人可以选一本书带回家。不能来的同学请在周四下午之前告诉我。\n李老师",
+      "prompt_en": "What should students do if they cannot come to watch the movie?",
+      "prompt": "不能看电影的同学要怎么做？", "options": ["周四下午之前告诉老师", "周五把书还给老师", "周五下午去教室找老师"],
+      "answer": 0, "explanation": "最后一句同时给出了要做的事和时间。", "reference": "任务大纲第 14 页 · 交流校园生活"
+    },
+    {
+      "id": "rw-r3-3", "skill": "reading", "level": 3, "kind": "choice",
+      "material": "我以前很少运动。搬家以后，我发现家附近有一个很大的公园。现在我每天下班后都去那里跑步，周末还和朋友一起打球。",
+      "prompt_en": "What is this passage mainly about?",
+      "prompt": "这段话主要介绍了什么？", "options": ["上班时间", "搬家的办法", "运动习惯的变化"],
+      "answer": 2, "explanation": "短文通过以前很少运动和现在经常运动说明习惯发生了变化。", "reference": "任务大纲第 13 页 · 交流休闲生活"
+    },
+    {
+      "id": "rw-r4-1", "skill": "reading", "level": 4, "kind": "choice",
+      "material": "图书馆周六上午举办图书交换活动，参加者需带一本自己读过的书。因为位置有限，请在周四前登记。当天无法到场但想换书的同学，可在周五把书交到服务台，并留下联系方式。",
+      "prompt_en": "Xiaolin cannot attend on Saturday but wants to take part in the book exchange. What should she do?",
+      "prompt": "小林周六无法到场，但想参加换书。她该怎么办？", "options": ["周六请朋友帮忙登记", "周五交书并留下联系方式", "直接在网上选书"],
+      "answer": 1, "explanation": "应把无法到场和仍想换书两个条件连起来，按最后一句的办法做。", "reference": "任务大纲第 22 页 · 交流校园生活"
+    },
+    {
+      "id": "rw-r4-2", "skill": "reading", "level": 4, "kind": "choice",
+      "material": "小张选择住在离地铁站较远的地方。那里到公司要多花十分钟，但房租便宜，附近还有一个菜市场。刚搬来时他不太习惯，现在反而觉得很方便。",
+      "prompt_en": "Which statement best sums up what Xiaozhang thinks?",
+      "prompt": "哪句话最能概括小张的想法？", "options": ["通勤稍远，但生活方便、花费较少", "最重要的是离地铁站近", "虽然菜市场近，但他想搬走"],
+      "answer": 0, "explanation": "要结合通勤、租金、买菜和小张最后的感受来判断。", "reference": "任务大纲第 21 页 · 交流社区情况"
+    },
+    {
+      "id": "rw-r4-3", "skill": "reading", "level": 4, "kind": "choice",
+      "material": "学校原计划周日下午开放运动场。检查发现，入口下雨后容易积水。为避免同学滑倒，学校决定调整安排：晴天从正门进，下雨时改走东门。",
+      "prompt_en": "Why did the school change its arrangements?",
+      "prompt": "学校为什么调整安排？", "options": ["想延长开放时间", "因为正门离教室远", "想让同学进场更安全"],
+      "answer": 2, "explanation": "第二句给出问题，第三句解释调整的目的是避免滑倒。", "reference": "任务大纲第 22 页 · 交流校园生活"
+    },
+    {
+      "id": "rw-w2-1", "skill": "writing", "level": 2, "kind": "fill", "max_length": 20,
+      "material": "活动登记表\n活动：打篮球\n时间：xīngqī sān",
+      "prompt_en": "Write the day of the week in Chinese characters.",
+      "prompt": "请用汉字填写星期几。",
+      "accepted": ["星期三", "周三", "礼拜三"], "explanation": "用汉字写出表中的日期，例如“星期三”。", "reference": "任务大纲第 6 页 · 问答事件情况"
+    },
+    {
+      "id": "rw-w2-2", "skill": "writing", "level": 2, "kind": "fill", "max_length": 20,
+      "material": "今天下午，我和同学一起去看书。\n地点：xué xiào",
+      "prompt_en": "Use the pinyin hint to write the place name in Chinese characters.",
+      "prompt": "根据拼音提示，用汉字填写地点。",
+      "accepted": ["学校", "學校"], "explanation": "xué xiào 对应“学校”。", "reference": "任务大纲第 9–10 页 · 书写简单信息"
+    },
+    {
+      "id": "rw-w3-1", "skill": "writing", "level": 3, "kind": "open", "max_length": 120,
+      "material": "你想和同学一起学习中文。",
+      "prompt_en": "Write one or two sentences in Chinese to a classmate. Tell them when and where you would like to study together.",
+      "prompt": "给同学写一两句话，告诉对方你想什么时候、在哪儿一起学习。",
+      "criteria": ["交代一起学习的时间", "交代一起学习的地点", "写出完整、意思清楚的句子"],
+      "sample": "我想星期六下午和你一起学习中文。我们在图书馆见吧。",
+      "reference": "任务大纲第 14 页 · 沟通学习情况"
+    },
+    {
+      "id": "rw-w4-1", "skill": "writing", "level": 4, "kind": "open", "max_length": 400,
+      "material": "你不能按原计划参加周末的校园活动。",
+      "prompt_en": "Write a short message in Chinese to the organizer. Explain your original plan and why you cannot attend, then suggest an alternative.",
+      "prompt": "给负责人写一段留言，说明你原来的安排、不能参加的原因，并提出一个替代办法。",
+      "criteria": ["交代原来的安排和不能参加的原因", "提出可行的替代办法", "上下文连贯，语气适合写给活动负责人"],
+      "sample": "李老师您好！我原来报名参加了周六下午的校园参观。那天下午我需要陪家人去医院，所以不能按时到。请问我可以改参加周日上午的活动吗？谢谢！",
+      "reference": "任务大纲第 18、22 页 · 处理日常事务与交流校园生活"
+    }
+  ]
+}
