@@ -9,6 +9,7 @@ CATALOG = json.loads((ROOT / "curriculum.json").read_text(encoding="utf-8"))
 ASSESSMENT = json.loads((ROOT.parent / "learner/assessment_items.json").read_text("utf-8"))
 CONTENT_VERSION = CATALOG["content_version"]
 SCORING_VERSION = "objective-v2"
+DEMO_POSTTEST_PASS_SCORE = 60
 TOPIC_IDS = tuple(topic["id"] for topic in CATALOG["topics"])
 QUIZZES = {
     "assessment": {
@@ -94,6 +95,8 @@ def validate_answers(quiz_id: str, answers: dict[str, int], *, complete: bool = 
 def grade(quiz_id: str, answers: dict[str, int]) -> dict:
     validate_answers(quiz_id, answers)
     quiz = get_quiz(quiz_id)
+    if not quiz["questions"]:
+        raise ValueError("当前测验没有可用题目。")
     items = [
         {
             **{key: deepcopy(value) for key, value in q.items() if key not in {"id", "answer"}},
@@ -120,6 +123,6 @@ def grade(quiz_id: str, answers: dict[str, int]) -> dict:
         if quiz["kind"] == "assessment"
         else correct == len(items)
         if quiz["kind"] == "unit"
-        else score >= 60,
+        else score >= DEMO_POSTTEST_PASS_SCORE,
         "items": items,
     }

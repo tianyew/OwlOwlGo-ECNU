@@ -22,7 +22,8 @@ let submissionId = '';
 let disposed = false;
 const paginated = computed(() => quiz.value?.kind !== 'unit');
 const visible = computed(() => quiz.value?.questions.map((question, index) => ({ question, index })).filter(item => !paginated.value || item.index === page.value) ?? []);
-const ready = computed(() => Boolean(quiz.value?.questions.every(q => Number.isInteger(answers.value[q.id]))));
+const ready = computed(() => Boolean(quiz.value?.questions.length
+  && quiz.value.questions.every(q => Number.isInteger(answers.value[q.id]))));
 const answered = computed(() => Object.keys(answers.value).length);
 const companionQuestion = computed(() => quiz.value?.questions.find(q => q.id === focusedQuestion.value) ?? quiz.value?.questions[page.value]);
 watch([companionQuestion, () => Boolean(result.value)], () => {

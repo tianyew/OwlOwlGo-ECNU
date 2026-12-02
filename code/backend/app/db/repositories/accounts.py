@@ -1,12 +1,9 @@
 """Document-oriented account storage. Replace this adapter when choosing a database."""
 
 import json
-import os
-import tempfile
-from pathlib import Path
 from typing import Protocol
 
-from filelock import FileLock
+from app.db.json_store import JsonFileStore
 
 
 class DuplicateUsername(Exception):
@@ -16,22 +13,18 @@ class DuplicateUsername(Exception):
 class AccountRepository(Protocol):
     def create_user(self, user: dict) -> None: ...
     def find_user(self, username: str) -> dict | None: ...
-    def save_session(self, session: dict, now: int) -> None: ...
+    def save_session(self, session: dict, now: int, replace: str | None = None) -> None: ...
     def session_user(self, token_hash: str, now: int) -> dict | None: ...
     def delete_session(self, token_hash: str) -> None: ...
+    def consume_auth_attempt(self, limits: dict[str, int], now: int, window: int) -> int: ...
 
 
-class JsonAccountRepository:
+class JsonAccountRepository(JsonFileStore):
     """One local file; interprocess lock and atomic replacement prevent lost writes.
 
     Appropriate for a small, single-machine prototype, not a distributed database.
     A malformed existing file raises an error and is never silently overwritten.
     """
-
-    def __init__(self, path: Path):
-        self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = FileLock(str(path) + ".lock", timeout=10)
 
     def _read(self) -> dict:
         if not self.path.exists():
@@ -42,18 +35,6 @@ class JsonAccountRepository:
         if not isinstance(data.get("users"), list) or not isinstance(data.get("sessions"), list):
             raise ValueError("Invalid account collections")
         return data
-
-    def _write(self, data: dict) -> None:
-        fd, name = tempfile.mkstemp(dir=self.path.parent, prefix=".accounts-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(data, stream, ensure_ascii=False, indent=2)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(name, self.path)
-        finally:
-            if os.path.exists(name):
-                os.unlink(name)
 
     def create_user(self, user: dict) -> None:
         with self.lock:
@@ -67,10 +48,12 @@ class JsonAccountRepository:
         with self.lock:
             return next((u for u in self._read()["users"] if u["username"] == username), None)
 
-    def save_session(self, session: dict, now: int) -> None:
+    def save_session(self, session: dict, now: int, replace: str | None = None) -> None:
         with self.lock:
             data = self._read()
-            data["sessions"] = [s for s in data["sessions"] if s["expires_at"] > now]
+            data["sessions"] = [
+                s for s in data["sessions"] if s["expires_at"] > now and s["_id"] != replace
+            ]
             data["sessions"].append(session)
             self._write(data)
 
@@ -90,3 +73,29 @@ class JsonAccountRepository:
             data = self._read()
             data["sessions"] = [s for s in data["sessions"] if s["_id"] != token_hash]
             self._write(data)
+
+    def consume_auth_attempt(self, limits: dict[str, int], now: int, window: int) -> int:
+        """Reserve an attempt before hashing; shared across workers and restarts.
+
+        Fixed windows include successful attempts. Denied requests never extend
+        a window. Keys are digests, so raw IPs/usernames are not stored here.
+        """
+        with self.lock:
+            data = self._read()
+            attempts = {
+                key: value for key, value in data.get("auth_attempts", {}).items()
+                if value["expires_at"] > now
+            }
+            retry_after = max(
+                (attempts[key]["expires_at"] - now for key, limit in limits.items()
+                 if key in attempts and attempts[key]["count"] >= limit),
+                default=0,
+            )
+            if retry_after:
+                return retry_after
+            for key in limits:
+                attempt = attempts.setdefault(key, {"count": 0, "expires_at": now + window})
+                attempt["count"] += 1
+            data["auth_attempts"] = attempts
+            self._write(data)
+            return 0

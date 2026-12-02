@@ -1,8 +1,8 @@
 # Backend
 
-OwlOwlGo 后端使用 FastAPI 和 Pydantic。当前账号体系使用 JSON 文档仓储；正式数据库待团队讨论，已有 SQLAlchemy/PostgreSQL 依赖暂保留。
+OwlOwlGo 后端目标使用 FastAPI、Pydantic、PyMongo和MongoDB副本集。**MongoDB迁移尚未实施**：当前账号和RAG仍为旧数据库适配，学习进度仍是JSON。配置、依赖与应用接线需按[MongoDB接入计划](../../docs/software/mongodb-integration-plan.md)实现，不能仅修改连接串。
 
-注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。运行方式、JSON 数据位置及 MongoDB 迁移边界见 [账号说明](../../docs/software/accounts.md)。测试：`.venv/bin/python -m pytest`。
+注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。目标账号契约见[账号说明](../../docs/software/accounts.md)；当前启动、导入和测试参数见[迁移前说明](../../docs/software/current-storage-runtime.md)。默认pytest不能证明MongoDB已接入。
 
 采用分层结构：
 
@@ -15,3 +15,37 @@ OwlOwlGo 后端使用 FastAPI 和 Pydantic。当前账号体系使用 JSON 文�
 - `app/integrations/`：LLM 等外部服务适配；
 - `tests/`：后端自动化测试。
 
+公共身份与同源校验位于 `api/dependencies.py`，账号数据结构位于 `schemas/auth.py`，
+路由由 `api/router.py` 聚合。JSON 仓储共用 `db/json_store.py` 的锁和原子写入，
+账号与学习仓储互不继承。分析证据和指纹位于 `domain/learner/evidence.py`。
+实际调用关系、现存边界和后续调整顺序见[当前代码架构](../../docs/software/code-architecture.md)。
+
+## 日志
+
+启动后端后，应用日志同时输出到控制台和 `code/backend/logs/app.log`，目录自动创建。
+日志包含时间、级别、模块、启动/停止事件，以及请求的方法、路由模板、状态码和耗时。
+请求日志不记录请求体、查询参数、Cookie 或 Authorization；异常记录调用栈和类型，省略可能包含数据库参数等敏感信息的异常消息。
+Uvicorn 和第三方库保留原有日志配置，不写入此应用日志文件。
+
+在 `code/backend/.env` 中可设置 `OWL_LOG_FILE`（相对路径以后端目录为基准）、
+`OWL_LOG_LEVEL`（默认 `INFO`，支持 `DEBUG/INFO/WARNING/ERROR/CRITICAL`）、
+`OWL_LOG_MAX_BYTES`（默认 10 MiB）和 `OWL_LOG_BACKUP_COUNT`（默认 5）。
+达到大小上限后自动轮转为 `app.log.1` 等文件；日志目录已被 Git 忽略。
+当前文件轮转适用于单进程后端；多 worker 部署时应为每个进程配置独立文件或使用集中日志服务。
+Docker 中如需保留日志，可将 `OWL_LOG_FILE` 设为 `/app/local-data/logs/app.log`，使用现有持久卷。
+
+业务代码使用模块名获取 logger，避免在日志消息中加入密码、令牌或用户提交的内容：
+
+```python
+import logging
+
+logger = logging.getLogger(__name__)
+logger.info("assessment_completed")
+```
+
+
+## RAG 教学知识检索
+
+已实现独立的入库/检索服务和OpenAI兼容Embedding适配器；目标改为MongoDB Vector Search，旧知识仓储待替换。默认关闭，需显式初始化和配置。HTTP 提供 `POST /api/v1/knowledge/search` 检索及 `POST /api/v1/knowledge/documents` 入库；入库账号须在 `RAG_INGEST_USER_IDS` 中授权，两者复用登录鉴权。后台同学也可直接调用 `RetrievalService` 或 `IngestionService`。部署、仓储替换与验收方案见 [RAG 指南](../../docs/software/rag.md)。
+
+调用已部署服务请看 [RAG 接口与调用方法](../../docs/software/rag-api.md)，包含完整字段、Cookie 登录、curl/Python/前端示例与错误处理。

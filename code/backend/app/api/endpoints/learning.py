@@ -1,10 +1,8 @@
 """Content, authoritative assessment submissions, profiles and AI feedback."""
 
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.api.v1.endpoints.auth import PublicUser, me, repository, same_origin
+from app.api.dependencies import OptionalUser, User, same_origin
 from app.db.repositories.learning import (
     ProgressConflict,
     UnitSubmissionConflict,
@@ -13,24 +11,13 @@ from app.db.repositories.learning import (
 )
 from app.domain.content.catalog import CONTENT_VERSION, QUIZZES, get_quiz, public_catalog, public_questions
 from app.domain.learner.profile import formal_records, latest_wrong
+from app.domain.learner.evidence import evidence
 from app.integrations.llm.deepseek import AnalysisUnavailable
-from app.schemas.learning import SaveProgress, evidence
+from app.integrations.llm.prompts.assessment import PROMPT_VERSION
+from app.schemas.learning import SaveProgress
 from app.schemas.unit_quiz import ResetAssessment, SubmitUnitQuiz
 
 router = APIRouter(prefix="/api/v1/learning", tags=["learning"])
-User = Annotated[PublicUser, Depends(me)]
-
-
-def optional_user(request: Request):
-    try:
-        return me(request, repository(request))
-    except HTTPException as exc:
-        if exc.status_code != 401:
-            raise
-        return None
-
-
-OptionalUser = Annotated[PublicUser | None, Depends(optional_user)]
 
 
 def conflict(exc):
@@ -61,6 +48,8 @@ def quiz_payload(quiz_id, request, user):
         quiz = get_quiz(quiz_id)
     except KeyError:
         raise HTTPException(404, "测验不存在。") from None
+    if not quiz["questions"]:
+        raise HTTPException(422, "当前测验没有可用题目。")
     record = request.app.state.learning.get(user.id) if user else None
     return {
         **{key: quiz[key] for key in ("id", "kind", "title", "topic", "unit_index")},
@@ -175,7 +164,7 @@ def analyze(request: Request, user: User):
         return record["analysis"]
     try:
         result = request.app.state.agents.run(
-            "assessment.report_requested", evidence(record["state"])
+            "assessment.report_requested", evidence(record["state"], PROMPT_VERSION)
         )
         return repo.save_analysis(user.id, analysis_source(record), result)
     except AnalysisUnavailable as exc:

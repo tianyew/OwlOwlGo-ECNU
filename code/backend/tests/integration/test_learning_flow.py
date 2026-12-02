@@ -9,9 +9,10 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.domain.content.catalog import QUIZZES, TOPIC_IDS, get_quiz, grade
+from app.domain.learner.evidence import KEY
 from app.main import create_app
-from app.schemas.learning import KEY, LearningState
-from tests.helpers import choose_topic, submission_body, submit_quiz
+from app.schemas.learning import LearningState
+from tests.helpers import choose_topic, login, submission_body, submit_quiz
 
 PROGRESS = "/api/v1/learning/progress"
 
@@ -22,7 +23,7 @@ def flow(tmp_path):
     settings = Settings(_env_file=None, deepseek_api_key="")
     app = create_app(path, settings)
     client = TestClient(app)
-    client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin"})
+    login(client)
     return client, app, path, settings
 
 
@@ -65,6 +66,42 @@ def test_entire_curriculum_uses_server_grading_and_produces_a_real_matrix(flow):
             assert row["evidence_count"] == 0
             assert all(cell["score"] is None for cell in row["cells"])
     assert client.get("/api/v1/learning/profile").json() == profile
+
+
+def test_posttest_draft_and_demo_passing_boundary(flow):
+    client, _, path, settings = flow
+    submit_quiz(client)
+    progress = choose_topic(client)
+    quiz_id = "post-travel"
+    questions = get_quiz(quiz_id)["questions"]
+    quiz_path = f"/api/v1/learning/quizzes/{quiz_id}"
+    draft = {
+        "content_version": 1,
+        "current": 3,
+        "answers": [{"question_id": questions[0]["id"], "selected_index": questions[0]["answer"]}],
+    }
+    progress["state"]["drafts"][quiz_id] = draft
+    assert client.put(PROGRESS, json={
+        "revision": progress["revision"], "state": progress["state"],
+    }).status_code == 200
+    restarted = TestClient(create_app(path, settings))
+    restarted.cookies.update(client.cookies)
+    restored = restarted.get(quiz_path).json()
+    assert restored["draft"] == draft
+    assert restored["result"] is None
+    assert [item["id"] for item in restored["questions"]] == [item["id"] for item in questions]
+    for count in (5, 6, 7):
+        answers = [
+            q["answer"] if index < count else (q["answer"] + 1) % len(q["options"])
+            for index, q in enumerate(questions)
+        ]
+        submitted = submit_quiz(restarted, quiz_id, answers)
+        result = submitted["result"]
+        assert result["score"] == count * 10
+        assert result["passed"] == (count >= 6)
+        assert not submitted["progress"]["topic_completion"]["travel"]
+        report = restarted.get(f"/api/v1/learning/submissions/{result['submission_id']}")
+        assert report.json()["result"]["score"] == count * 10
 
 
 def test_old_posttest_report_and_latest_wrong_queue(flow):

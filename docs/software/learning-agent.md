@@ -1,10 +1,12 @@
 # 学习进度持久化与 DeepSeek 分析
 
+> 2026-12-01实施顺序：钱俊负责前测，郑仲佑负责后测与画像，黄云舒负责学习内容生成，周子涵接通AI助手。当前全部功能先不接上下文记忆；文中长期记忆、MemoryPort、Mem0及历史摘要注入均为后续方案，仅由管佳欣在登录注册和RAG迁移完成后建设并统一接入。当前可使用本次请求/课程/作答及显式业务快照，业务数据照常持久化；记忆不作为模块开工或验收依赖。最终汇总由管佳欣负责，详见[分工计划](../mgmt/iteration-01-plan.md)。
+
 > 当前前测、全部单元、后测与证据画像已由后端统一提供，操作以[完整学习链路](server-unit-demo.md)为准。本文的 AI 分析仅针对当前八题前测。
 
 ## 运行和配置
 
-账号服务与学习服务共用 FastAPI。前端仍执行 `npm run dev`，后端执行 `python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000`。默认演示账号为 `admin / admin`。
+账号服务与学习服务共用 FastAPI。前端仍执行 `npm run dev`，后端执行 `python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000`。默认请通过注册表单创建账号；演示账号需显式开启，见[账号说明](accounts.md)。
 
 DeepSeek 配置文件位于 **`code/backend/.env`**，新环境需从同目录 `.env.example` 创建；已有配置保留原值。填入自己的 Key 后重启后端：
 
@@ -14,7 +16,7 @@ DEEPSEEK_MODEL=deepseek-flash
 DEEPSEEK_TIMEOUT=45
 ```
 
-配置由后端 `Settings` 读取，路径不随启动工作目录变化，进程环境变量优先。不要使用 `VITE_` 前缀放置密钥。`.env` 被 Git 忽略；API Key 不进入前端、JSON 学习记录、请求提示或错误响应。上述文件配置目前用于 DeepSeek；原有 `OWL_*` 账号参数仍通过进程环境变量设置。
+配置由后端 `Settings` 读取，路径不随启动工作目录变化，进程环境变量优先。不要使用 `VITE_` 前缀放置密钥。`.env` 被 Git 忽略；API Key 不进入前端、JSON 学习记录、请求提示或错误响应。同一配置文件也读取 `DATABASE_URL` 与 `OWL_*` 账号参数。
 
 默认模型按 2026-11-02 查阅的 [DeepSeek 模型文档](https://api-docs.deepseek.com/quick_start/pricing/) 采用 `deepseek-flash`，可在配置文件中修改。请求使用官方 `https://api.deepseek.com/chat/completions`，按 [JSON Output 文档](https://api-docs.deepseek.com/guides/json_mode/) 指定 JSON 模式、格式示例和输出上限。没有 Key 时不会调用模型。
 
@@ -22,7 +24,7 @@ DEEPSEEK_TIMEOUT=45
 
 ## 保存什么
 
-登录用户的以下内容保存在账号 JSON 文件同目录的 `learning.json`：
+登录用户的以下内容暂时保存在 `local-data/learning.json`（可通过 `OWL_LEARNING_FILE` 单独配置）；通过保留的用户UUID关联当前账号存储；MongoDB目标迁移后使用learning_progress/submissions/diagnoses等集合，按[迁移计划](mongodb-integration-plan.md)保留分析来源与版本：
 
 - 当前流程阶段与题目位置；已提交答案、当前选择及提交状态。
 - 前测结果由答案重算，浏览器不能向分析接口指定任意成绩。

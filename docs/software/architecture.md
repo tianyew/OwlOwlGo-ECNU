@@ -1,10 +1,16 @@
 # OwlOwlGo 汉语学习网页：AI Agent 技术方案调研报告
 
-> 版本：v1.6 · 补充 Node.js 前端开发与构建职责：2026-11-04
+> 2026-12-01实施顺序：钱俊负责前测，郑仲佑负责后测与画像，黄云舒负责学习内容生成，周子涵接通AI助手。当前全部功能先不接上下文记忆；文中长期记忆、MemoryPort、Mem0及历史摘要注入均为后续方案，仅由管佳欣在登录注册和RAG迁移完成后建设并统一接入。当前可使用本次请求/课程/作答及显式业务快照，业务数据照常持久化；记忆不作为模块开工或验收依赖。最终汇总由管佳欣负责，详见[分工计划](../mgmt/iteration-01-plan.md)。
+
+> 当前可执行代码的目录、调用关系及 2026-11-26 结构调整见[当前代码架构](code-architecture.md)。本文保留长期目标方案与历史调研，不作为功能完成清单。
+
+> 版本：v1.7 · 数据库目标统一为MongoDB：2026-12-01
 >
 > 状态：**正式系统目标方案；LangGraph 局部引入已确认，新增能力待实现与验证**
 >
-> 原始调研代码基线：`df31445`；本次对照代码：`d6f0aeb`。第 2.1 节保留原始代码观察，并另列当前接入情况；LangGraph、画像组件、评分参数和接口扩展均未因本次文档更新而安装、实现或验证。
+> 本次仅更新数据库文档，未修改源码、依赖、Compose、CI或运行数据。MongoDB迁移要求见[接入计划](mongodb-integration-plan.md)和[ADR-0002](../adr/0002-use-mongodb.md)。旧运行步骤见[迁移前说明](current-storage-runtime.md)。
+>
+> 原始调研代码基线：`df31445`；本次对照代码：`d6f0aeb`。第2.1节更新数据库相关代码观察，其他历史调研按原日期理解；LangGraph、画像组件、评分参数和接口扩展均未因本次文档更新而安装、实现或验证。
 >
 > 方案在“前测 → 方向选择 → 学习规划 → 学习与调整”主线上采用 LangGraph 多步骤工作流设计，保留第 3.5 节的多维学习者画像；本次补充 Node.js 在前端开发与构建中的职责。第 12 节的 2026-10-15 至 2026-10-28 学习计划作为历史提案保留，不代表已完成，也不是新的排期；模型规格、价格等历史调研数据未在本次更新中重新验证。
 
@@ -20,16 +26,22 @@
 | 前端界面与状态 | Vue 3、TypeScript、Vite、Vue Router、Pinia | 前测、诊断、方向选择、学习计划、练习与画像展示 |
 | 前端开发与构建环境 | **Node.js、npm**；当前 Docker 构建镜像为 `node:22-alpine` | 安装前端依赖，运行 Vite 开发服务器、类型检查、构建和测试；业务 API 由 Python/FastAPI 提供 |
 | 后端接口与校验 | Python、FastAPI、Pydantic | 身份与权限检查、业务接口、请求和模型输出校验 |
-| 业务数据 | PostgreSQL、SQLAlchemy、psycopg | 保存账户、作答证据、画像、课程、计划版本与学习进度 |
+| 业务数据 | MongoDB、PyMongo | 保存账户、作答证据、画像、课程、计划版本与学习进度 |
 | 大模型调用 | 原生兼容 API、`LLM Adapter`；现有 DeepSeek 接入，目标方案继续比较 Qwen Plus 与 DeepSeek | 生成分析、计划说明、提示和候选题；具体模型版本通过验证后锁定 |
 | AI 工作流 | **LangGraph `StateGraph`** | 串起读取画像、检索、生成、校验、有限修正和回退；候选题流程支持等待审核 |
-| 执行状态与恢复 | **LangGraph + PostgreSQL checkpointer**；业务运行记录、Outbox、任务租约 | 检查点保存步骤状态；后台任务负责领取与恢复调用；业务服务负责防止重复生效 |
+| 执行状态与恢复 | **LangGraph + MongoDB checkpointer**；业务运行记录、Outbox、任务租约 | 检查点保存步骤状态；后台任务负责领取与恢复调用；业务服务负责防止重复生效 |
 | 学习者画像与教学策略 | Python 领域规则、版本化评分策略 | 计算七维 × 六层能力矩阵、证据充分度和支架统计，辅助选题与计划调整 |
-| 上下文组装 | Python 服务、SQL 精确查询、相关片段检索 | 按当前任务选择画像、目标、近期作答、计划和教学材料，控制输入长度 |
-| 长期语义记忆 | Mem0 OSS、`MemoryPort`、pgvector | 保存有来源的困难摘要与偏好补充；成绩和画像以业务表为准 |
-| 教学知识与 RAG | PostgreSQL 内容库、全文检索、pgvector、Embedding | 按主题、语言难度、能力维度与认知目标检索审核材料 |
+| 上下文组装 | Python 服务、MongoDB精确查询、相关片段检索 | 按当前任务选择画像、目标、近期作答、计划和教学材料，控制输入长度 |
+| 长期语义记忆 | Mem0 OSS、`MemoryPort`、MongoDB Vector Search | 保存有来源的困难摘要与偏好补充；成绩和画像以业务集合为准 |
+| 教学知识与 RAG | MongoDB 内容库、全文检索、MongoDB Vector Search、Embedding | 按主题、语言难度、能力维度与认知目标检索审核材料 |
 | 日志与追踪 | Python 结构化日志、业务运行记录、图运行/检查点标识 | 追踪模型调用、执行步骤、版本、耗时及失败原因；按需接入 OpenTelemetry |
 | 开发与部署 | Docker Compose、Nginx | 统一前后端与数据库环境；LangGraph 作为后端 Python 库运行 |
+
+### MongoDB共同约束
+
+业务使用副本集、PyMongo、版本化索引/validator和短事务；公共ID沿用UUID字符串，时间用UTC BSON Date。各模块按集合归属并行开发；历史作答/事件独立存储，当前状态有限内嵌。用户隔离、引用校验和删除由服务明确维护，不能假设关系数据库外键或行级策略仍然存在。
+
+MongoDB Server、驱动和搜索组件版本在实施时锁定。Vector Search需要对应搜索部署；数据库写入成功不等于搜索索引立即更新。RAG必须复核权威版本和可见性，保持旧API余弦分数语义；详见[RAG方案](rag.md)。检查点与Mem0适配单独PoC验收，不能因其支持MongoDB就宣称当前项目已接通。
 
 ## 学习者画像维度与评判标准摘要
 
@@ -95,7 +107,7 @@
 
 ## 1. 结论与选型原则
 
-OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + PostgreSQL + LangGraph + 国产大模型原生 API / Function Calling + Mem0 OSS + pgvector + Docker Compose**。
+OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + MongoDB + LangGraph + 国产大模型原生 API / Function Calling + Mem0 OSS + MongoDB Vector Search + Docker Compose**。
 
 核心设计是：**前测和学习作答形成“语言能力 × 布鲁姆认知层级”的动态证据画像，结合兴趣目标、支架需求与证据充分程度，选择学习内容、顺序和帮助强度。大模型负责受约束的理解、表达与候选内容，后端负责业务状态、工具执行、恢复和输出校验。** 保留五级干预、领域分层和可替换 LLM Adapter，画像由现有 `learner` 领域负责，学习计划由 `planning` 领域编排。业务依据见[功能规格](../requirements/functional_spec.md)和[页面流程](product-design.md)，画像细化设计见第 3.5 节。
 
@@ -103,9 +115,9 @@ OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + P
 | --- | --- | --- | --- |
 | 编排 | LangGraph 先用于学习计划生成，随后复用于候选题生成；简单分析沿用原生调用，LangChain Agent 不列为必需依赖 | 复用步骤、分支、检查点与恢复能力；教学规则保持纯 Python | 用户已确认局部引入；实现与故障恢复待验证 |
 | 模型 | 国产模型；优先验证百炼 Qwen Plus 系列，DeepSeek 作为对照与候选备选 | 与原生工具调用、汉语教学和英文辅助场景适配；通过同一评测集确定具体版本 | 国产模型已定，供应商排序为建议 |
-| 记忆 | 推荐 **Mem0 OSS 自托管**，由 `MemoryPort` 隔离；搭配 PostgreSQL + pgvector | 能独立于编排框架接入，并与现有 Python、PostgreSQL 技术栈复用 | 新增推荐，设 PoC 准入门槛 |
+| 记忆 | 推荐 **Mem0 OSS 自托管**，由 `MemoryPort` 隔离；搭配 MongoDB + Vector Search | 能独立于编排框架接入，与目标Python/MongoDB技术栈一致，现有旧仓储需要迁移 | 新增推荐，设 PoC 准入门槛 |
 | 工具协议 | OpenAI 兼容 Chat Completions Function Calling + JSON Schema；HTTP API 使用 OpenAPI | 满足用户接口方向，适合国产模型适配；由服务端执行工具 | 用户已定方向的工程化解释 |
-| RAG | 题库精确查找优先；扩展知识检索采用 pgvector + PostgreSQL 全文检索 | 当前任务有题目 ID 和知识点，不必每次语义搜索；扩展时兼顾同义表达和精确词项 | 分阶段引入 |
+| RAG | 题库精确查找优先；扩展知识检索采用 MongoDB Vector Search + MongoDB 全文检索 | 当前任务有题目 ID 和知识点，不必每次语义搜索；扩展时兼顾同义表达和精确词项 | 分阶段引入 |
 | 部署 | Docker Compose + Nginx，先单机；API 后续可扩实例 | 延续已有基础设施，适合课程 MVP 与小规模试验 | Docker 已定，拓扑为建议 |
 | 性能与成本 | 异步 I/O、按需生成、模板回退、预算上限；先测量再扩容 | 避免每次点击都调用模型，控制等待时间与调用放大 | 目标需压测验证 |
 | 安全 | 身份与数据权限、只读工具优先、最少数据出站、内容校验、审计和删除闭环 | 模型输出及记忆均不能成为权限、成绩或掌握度的权威来源 | 基线设计要求 |
@@ -114,26 +126,23 @@ OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + P
 
 适用边界：本报告描述正式产品的目标设计，遵循已采纳的 [ADR-0001](../adr/0001-chinese-web-architecture.md)。模型、Mem0 与 RAG 是目标系统中的可关闭能力，故障时由结构化学习状态、审核内容和规则流程继续支撑学习。已有固定题目 Demo 仅说明代码现状，不作为正式系统的设计上限。语音评分、书写识别和支付仍需专项需求确认。
 
-本次增加 LangGraph 工作流编排与 PostgreSQL 检查点，具体边界见第 4 节。长期语义记忆仍优先验证 Mem0 OSS，经 `MemoryPort` 隔离；模型调用仍使用原生兼容 API 与 `LLM Adapter`。业务运行记录、Outbox 和任务租约负责接收、派发与并发控制，LangGraph 负责图内执行与恢复；不再另写一套重复的图步骤恢复引擎。LangChain Agent、Celery/Redis、Manus 及自建语义记忆均不作为本次必选项。
+本次增加 LangGraph 工作流编排与 MongoDB 检查点，具体边界见第 4 节。长期语义记忆仍优先验证 Mem0 OSS，经 `MemoryPort` 隔离；模型调用仍使用原生兼容 API 与 `LLM Adapter`。业务运行记录、Outbox 和任务租约负责接收、派发与并发控制，LangGraph 负责图内执行与恢复；不再另写一套重复的图步骤恢复引擎。LangChain Agent、Celery/Redis、Manus 及自建语义记忆均不作为本次必选项。
 
 ## 2. 仓库现状与需求约束
 
 ### 2.1 已读材料及代码证据
 
-下表为原始调研基线 `df31445` 的观察，不代表当前仓库仍只有骨架。2026-11-04 对照 `d6f0aeb`：已存在[学习进度与分析接口](../../code/backend/app/api/v1/endpoints/learning.py)、[JSON 学习记录仓储](../../code/backend/app/db/repositories/learning.py)、[八题作答证据契约](../../code/backend/app/schemas/learning.py)及 [DeepSeek 前测分析 Agent](../../code/backend/app/services/agents/assessment.py)。这些是代码接入情况，本次未运行验证；尚未发现本节新增的七维 × 六层画像数据结构及更新函数，也未发现所述 700 篇题库的完整导入与标注产物。不能将外部画像文档中的实现声明直接作为本仓库完成状态。
+2026-12-01数据库文档核对：当前实现与目标不同，本次没有迁移数据或执行数据库验收。早期df31445/d6f0aeb的骨架观察已不适合描述当前数据库状态。
 
-| 证据 | 当前观察 | 对选型的影响 |
+| 证据 | 当前代码事实 | MongoDB待办 |
 | --- | --- | --- |
-| [README](../../README.md)、[问题定义](../requirements/problem_definition.md) | 面向成年汉语初学者，优先来华留学生；简体字、带调拼音、英文辅助、生活情境与文化卡；精选内容与五级干预 | 以受控学习流程为中心，保留规则基线 |
-| [项目计划](../mgmt/project-plan.md) | 文件仍记录第 1 周状态；第 6 周确认设计，第 10 周 MVP，第 14 周部署 | 文件状态不能用当前自然日期自动推断；两周工作用于形成设计与验证证据 |
-| [后端依赖](../../code/backend/pyproject.toml)、[应用入口](../../code/backend/app/main.py) | Python ≥3.12，FastAPI、Pydantic Settings、SQLAlchemy、psycopg、Uvicorn；入口只创建 `FastAPI` 对象 | 复用技术栈；尚无业务路由，不能宣称 Agent 已运行 |
-| [领域模块](../../code/backend/app/domain/intervention/README.md)、[LLM 边界](../../code/backend/app/integrations/llm/README.md) | 领域逻辑使用可解释规则；LLM 层负责供应商、提示和校验 | 掌握度、计分、权限、干预等级由后端控制 |
-| [既有系统设计](#system-design)、[数据模型](../software/data-model.md)、[API 草案](../software/api-contract.md)、[ADR-0001](../adr/0001-chinese-web-architecture.md) | 已有汉语模块、内容版本、分维度状态、复习与适配器边界；模块化单体已采纳 | 本报告补充技术调研，不替换这些既有职责与接口约定 |
-| [非功能需求](../requirements/nonfunctional_spec.md) | 普通 API P95 ≤500ms、作答本地决策 P95 ≤800ms；汉语内容由具备教学能力的审核者复核 | 性能基线沿用 NFR-1/2；模型延迟与记忆指标另列为建议 |
-| [数据库会话](../../code/backend/app/db/session.py)、[配置](../../code/backend/app/core/config.py)、[安全](../../code/backend/app/core/security.py) | 均为占位说明；数据库迁移也尚未初始化 | 数据持久化、身份认证和恢复属于待开发能力 |
-| [前端依赖](../../code/frontend/package.json)、[路由](../../code/frontend/src/app/router/index.ts) | Vue 3、TypeScript、Vite、Pinia、Vue Router；路由表仍为空，但 App.vue 直接挂载拼音声调 Demo | 已有固定 8 题、即时反馈、计分和重测；仅前端内存状态，不等于后端学习闭环 |
-| [Compose](../../infrastructure/compose.yaml)、[Nginx](../../infrastructure/nginx/default.conf) | 已定义 frontend、backend、database、gateway；PostgreSQL 17；未配置 pgvector、健康检查、任务工作进程 | Docker 基础可沿用，仍需补齐运行与持久化配置 |
-| [CI](../../.github/workflows/ci.yml)、[AI 评测目录](../../tests/ai-evaluation/README.md) | CI 检查目录结构与 Python 语法，存在前端锁文件时执行 npm ci 与构建；当前已有 package-lock.json 和拼音 Demo 的 Vitest 测试，CI 未调用 npm test | 当前检查通过不等于功能、模型质量或可部署性通过 |
+| [依赖](../../code/backend/pyproject.toml)、[入口](../../code/backend/app/main.py) | FastAPI/Pydantic，数据库依赖仍为SQLAlchemy/psycopg；账号与RAG按旧连接装配 | 加PyMongo、MongoDB配置、连接生命周期及错误适配 |
+| [账号仓储](../../code/backend/app/db/repositories/accounts.py)、[旧实现](../../code/backend/app/db/repositories/postgres_accounts.py) | AccountRepository协议；PostgreSQL或JSON实现 | MongoDB账号、会话与限流，保留API和安全语义 |
+| [学习仓储](../../code/backend/app/db/repositories/learning.py) | JSON文件锁保障提交/进度原子更新；含判分和兼容规则 | 提取纯规则与协议，用副本集事务及revision条件更新 |
+| [知识仓储](../../code/backend/app/db/repositories/knowledge.py) | 已有pgvector入库/检索；RAG默认关闭 | Vector Search索引、分数映射、版本与权限复核 |
+| [Compose](../../infrastructure/compose.yaml)、[CI](../../.github/workflows/ci.yml) | 仍启动旧数据库，CI运行旧数据库测试 | 副本集、初始化、隔离fixture及真实搜索测试 |
+
+当前学习闭环、证据画像和DeepSeek前测分析已有实现，见[当前代码架构](code-architecture.md)。LangGraph、动态规划和语义长期记忆仍为目标；不能将文档选型写成已运行能力。
 
 ### 2.2 驱动架构的业务要求
 
@@ -163,11 +172,11 @@ OwlOwlGo 采用的目标技术组合为 **Vue 3 H5 + FastAPI 模块化单体 + P
 
 ### 3.1 系统设计与模块职责
 
-本节在原有汉语学习模块上补充方向、学习规划与多维画像。以下结构为正式系统的目标设计；当前代码已有 JSON 进度保存和前测分析接入，仍需向 PostgreSQL 业务模型及下述画像设计演进，具体代码观察见第 2.1 节。
+本节在原有汉语学习模块上补充方向、学习规划与多维画像。以下结构为正式系统的目标设计；当前代码已有 JSON 进度保存和前测分析接入，仍需向 MongoDB 业务模型及下述画像设计演进，具体代码观察见第 2.1 节。
 
 #### 3.1.1 总体结构
 
-采用模块化单体，保留 Vue 3 + TypeScript 前端、FastAPI 后端和规划中的 PostgreSQL。初期单服务部署，避免为尚未验证的功能引入微服务。前端按用户能力拆分，后端按领域、应用编排和基础设施分层。
+采用模块化单体，保留 Vue 3 + TypeScript 前端、FastAPI 后端和规划中的 MongoDB。初期单服务部署，避免为尚未验证的功能引入微服务。前端按用户能力拆分，后端按领域、应用编排和基础设施分层。
 
 ```mermaid
 flowchart TB
@@ -205,8 +214,8 @@ flowchart TB
   Plan --> Learner
   R --> Review
   App --> Repo[仓储接口与数据库适配]
-  Repo --> DB[(PostgreSQL 规划)]
-  G --> CP[PostgreSQL 检查点适配]
+  Repo --> DB[(MongoDB 规划)]
+  G --> CP[MongoDB 检查点适配]
   CP --> DB
   S --> Adapters[LLM / 语音 / 笔顺资源适配器]
   G --> Adapters
@@ -239,7 +248,7 @@ flowchart TB
 
 | 层 | 目录 | 允许的依赖与职责 |
 | --- | --- | --- |
-| 接口 | `app/api/v1/`、`app/schemas/` | 校验请求、身份、序列化；调用 services |
+| 接口 | `app/api/`、`app/schemas/` | 校验请求、身份、序列化；调用 services |
 | 应用 | `app/services/`，拟新增 `app/services/workflows/` | LangGraph 编排计划与候选题；普通服务处理单次分析；控制事务和幂等 |
 | 领域 | `app/domain/` | 纯领域模型与规则；不依赖 FastAPI、LangGraph、数据库或供应商 SDK |
 | 基础设施 | `app/db/`、`app/integrations/` | 持久化、外部模型、音频与字形资源适配 |
@@ -249,7 +258,7 @@ flowchart TB
 
 LLM 生成候选提示、解释和计划说明；计划单元必须引用后端提供的有效课程，先修关系、难度和学习时间约束由业务规则检查。策略层决定干预级别；校验失败返回已审核模板。语音评分与书写识别分别作为可选适配器，不能用浏览器朗读冒充评分。外部服务缺失不应阻断文本练习。
 
-LangGraph 图和节点放在应用层，调用这些领域规则及现有 Adapter；检查点连接与初始化由基础设施层管理。现有 `AssessmentAgent` 的单次前测分析继续直接调用模型，不为统一形式而迁移。新增工作流目录、依赖和检查点表均为待实现。
+LangGraph 图和节点放在应用层，调用这些领域规则及现有 Adapter；检查点连接与初始化由基础设施层管理。现有 `AssessmentAgent` 的单次前测分析继续直接调用模型，不为统一形式而迁移。新增工作流目录、依赖和检查点集合均为待实现。
 
 #### 3.1.4 数据与接口
 
@@ -286,11 +295,11 @@ flowchart TB
     V --> F[审核模板或题库解析回退]
     V --> S
     V --> G
-    D --> P[(PostgreSQL)]
+    D --> P[(MongoDB)]
     S --> P
     K --> P
     MS --> P
-    G --> CP[PostgreSQL checkpointer]
+    G --> CP[MongoDB checkpointer]
     CP --> P
     P --> O[持久化 Outbox / 规划与记忆任务]
     O --> WKR[后台任务领取 / 租约 / 恢复调用]
@@ -298,7 +307,7 @@ flowchart TB
     O --> MS
     MS --> E[国产 Embedding / 记忆抽取模型]
     MS --> H[(Mem0 本地历史卷)]
-    P --- PV[pgvector 扩展 / 独立数据表]
+    P --- PV[Vector Search索引 / 独立集合]
 ```
 
 图示为后续 AI 增强的目标设计，延续已采纳 ADR-0001 的模块化单体。Mem0 首先通过 MemoryPort 内嵌后端，不新增独立微服务；在单实例、单工作进程下验证辅助存储与后台抽取。未来确需独立扩容时，再经 ADR 评审考虑拆分。现有 LLM、语音和书写资源适配边界均保留；当前代码的 DeepSeek 前测分析接入不等于图中画像、记忆与检索能力已全部实现。
@@ -330,15 +339,15 @@ flowchart TB
 | 能力 | 实现技术 | 需要编写的应用逻辑 |
 | --- | --- | --- |
 | 模型调用 | Python、兼容 API、`LLM Adapter`、Pydantic | 提示模板、输入输出校验、工具执行和回退；不强制改用 DashScope 专用 SDK |
-| 学习者画像 | Python `domain/learner` 规则、Pydantic、PostgreSQL | 聚合作答证据，更新能力矩阵、支架统计和画像版本；不由模型或 Mem0 直接改分 |
-| 上下文组装 | Python 服务、SQLAlchemy/psycopg、PostgreSQL | 按任务读取诊断、方向、计划、当前题和必要摘要；组装有限长度上下文 |
-| 工作流执行与恢复 | LangGraph、`StateGraph`、PostgreSQL checkpointer | 定义节点与分支、状态 Schema、恢复入口、校验回退与审核暂停 |
-| 后台任务与业务一致性 | Python 后台任务、PostgreSQL 运行表/Outbox/租约 | 接收与领取任务、重启后调用图恢复、幂等提交、过期任务取消；Celery/Redis 不是必选项 |
-| 结构化记忆 | PostgreSQL 业务表 | 保存最新档案、诊断、计划和进度，显式用户选择直接更新 |
-| 长期语义记忆 | `MemoryPort`、Mem0 OSS、pgvector | 配置模型和存储，控制候选写入、来源、隔离、失效、纠正和删除 |
-| 运行记录 | Python logging、PostgreSQL 运行记录 | 关联请求/计划/任务 ID、版本、耗时、失败和回退原因；按需增加 OpenTelemetry |
+| 学习者画像 | Python `domain/learner` 规则、Pydantic、MongoDB | 聚合作答证据，更新能力矩阵、支架统计和画像版本；不由模型或 Mem0 直接改分 |
+| 上下文组装 | Python 服务、PyMongo、MongoDB | 按任务读取诊断、方向、计划、当前题和必要摘要；组装有限长度上下文 |
+| 工作流执行与恢复 | LangGraph、`StateGraph`、MongoDB checkpointer | 定义节点与分支、状态 Schema、恢复入口、校验回退与审核暂停 |
+| 后台任务与业务一致性 | Python 后台任务、MongoDB 运行集合/Outbox/租约 | 接收与领取任务、重启后调用图恢复、幂等提交、过期任务取消；Celery/Redis 不是必选项 |
+| 结构化记忆 | MongoDB 业务集合 | 保存最新档案、诊断、计划和进度，显式用户选择直接更新 |
+| 长期语义记忆 | `MemoryPort`、Mem0 OSS、MongoDB Vector Search | 配置模型和存储，控制候选写入、来源、隔离、失效、纠正和删除 |
+| 运行记录 | Python logging、MongoDB 运行记录 | 关联请求/计划/任务 ID、版本、耗时、失败和回退原因；按需增加 OpenTelemetry |
 
-这些是待实现的职责分配，不表示安装依赖即可自动完成。Mem0 不替代业务数据、上下文组装或任务恢复；规划的事实输入以 PostgreSQL 为准。生成计划时优先读取能力和方向，逐题提示时优先读取当前题、已给帮助与相关表现，避免把全部历史发送给模型。
+这些是待实现的职责分配，不表示安装依赖即可自动完成。Mem0 不替代业务数据、上下文组装或任务恢复；规划的事实输入以 MongoDB 为准。生成计划时优先读取能力和方向，逐题提示时优先读取当前题、已给帮助与相关表现，避免把全部历史发送给模型。
 
 ### 3.5 多维学习者画像：从作答证据到教学决策
 
@@ -353,7 +362,7 @@ flowchart TB
 
 | 层次 | 输入与职责 | 实现与输出 |
 | --- | --- | --- |
-| 证据层 | 保存题目及版本、答案、判分、耗时、重试与实际提示使用 | 现有测评/学习会话服务扩展，PostgreSQL 保存可追溯作答 |
+| 证据层 | 保存题目及版本、答案、判分、耗时、重试与实际提示使用 | 现有测评/学习会话服务扩展，MongoDB 保存可追溯作答 |
 | 画像层 | 按语言能力与认知层级聚合，区分独立完成和辅助完成 | `domain/learner` 纯 Python 规则，输出版本化能力矩阵与支架统计 |
 | 决策层 | 结合画像、兴趣目标、计划约束和可用内容，选定下一任务与帮助强度 | `planning`、`task`、`intervention` 复用画像快照并保存决策理由 |
 | 内容层 | 按难度、能力、认知目标筛选审核内容，必要时生成候选题 | `content`、RAG、LLM Adapter；校验与审核后才可发布正式题目 |
@@ -483,7 +492,7 @@ flowchart LR
 | --- | --- | --- |
 | `LearnerProfile` | 目标、方向、时间、辅助语言、自报水平、`profile_version` | 保留既有显式档案；不允许用户 PATCH 修改能力分数 |
 | `AssessmentAttempt / Attempt` | 题目与内容版本、主要能力/认知目标、答案、判分、耗时、尝试次数、最高提示、难度权重、策略版本 | 扩展既有作答证据；身份、判分、标签和提示历史由服务端确认 |
-| `LearnerAbilitySnapshot / LearnerAbilityCell`（拟新增） | 七维 × 六层矩阵、独立/辅助统计、证据引用、覆盖范围、`learner_state_version`、评分策略版本 | PostgreSQL 保存结构化能力快照；未知单元格可稀疏存储 |
+| `LearnerAbilitySnapshot / LearnerAbilityCell`（拟新增） | 七维 × 六层矩阵、独立/辅助统计、证据引用、覆盖范围、`learner_state_version`、评分策略版本 | MongoDB 保存结构化能力快照；未知单元格可稀疏存储 |
 | `LearnerKnowledgeState` | 具体知识点掌握估计、证据及 `knowledge_state_version` | 保留细粒度知识状态；与能力矩阵共享作答证据，但不能互相直接替代 |
 | `AssessmentResult / PlanRevision / PlanningRun` | 所依据的画像快照与其他输入版本 | 诊断固定引用当时画像；计划生成、恢复和激活核对版本，避免旧画像覆盖新选择 |
 
@@ -499,7 +508,7 @@ flowchart LR
 
 下一题选择由已有会话/任务服务执行；候选题生成通过受控后台任务进入内容审核流程，不新增可直接发布题目的公开生成接口。实现时先把本节的实体和响应细节同步到数据模型、API 契约，再迁移现有 JSON 进度数据；现有资料不足以补算的字段保留未知，不制造历史提示与能力数据。
 
-画像是**结构化业务事实**，通过 SQL 精确读取，不存入 Mem0 作为权威评分。Mem0 只可保存带来源的困难摘要或偏好补充；摘要与画像冲突时以有效业务快照为准。上下文组装只读取当前任务相关的单元格、证据范围和帮助历史，不把整个矩阵与全部作答发送给模型。
+画像是**结构化业务事实**，通过 MongoDB精确读取，不存入 Mem0 作为权威评分。Mem0 只可保存带来源的困难摘要或偏好补充；摘要与画像冲突时以有效业务快照为准。上下文组装只读取当前任务相关的单元格、证据范围和帮助历史，不把整个矩阵与全部作答发送给模型。
 
 ## 4. 编排框架：LangGraph 局部编排与受控运行
 
@@ -521,7 +530,7 @@ LangGraph 减少的是通用步骤调度与检查点代码；节点中的教学�
 
 ### 4.2 图状态、业务状态与版本
 
-系统采用一个逻辑上的学习伙伴。出题、策略、校验是独立模块，通过图节点调用，不需要各包装成自治 Agent。图状态保存步骤输入、中间结果与分支依据；业务表保存正式诊断、计划、成绩和进度。
+系统采用一个逻辑上的学习伙伴。出题、策略、校验是独立模块，通过图节点调用，不需要各包装成自治 Agent。图状态保存步骤输入、中间结果与分支依据；业务集合保存正式诊断、计划、成绩和进度。
 
 建议显式建模三类状态：
 
@@ -531,7 +540,7 @@ LangGraph 减少的是通用步骤调度与检查点代码；节点中的教学�
 
 计划运行持久化 `assessment_id、diagnosis_version、profile_version、learner_state_version、knowledge_state_version、base_plan_revision_id、content_versions、policy_version`。其中 `profile_version` 对应显式目标与偏好，`learner_state_version` 对应第 3.5 节的能力矩阵快照，`knowledge_state_version` 对应知识点状态。诊断快照与当前能力状态分开保存；恢复和激活时核对输入是否过时，过时则取消并要求以最新输入重新生成。成功结果在同一数据库事务中保存计划版本、更新当前版本指针及运行结果，避免重复任务生成多个生效计划。
 
-对使用 LangGraph 的运行，另保存 `thread_id、graph_version`，关联检查点与业务 `run_id`。一个业务生成任务对应一个稳定的图线程，重试沿用该线程，新的计划修订使用新任务和新线程。`thread_id` 由服务端生成并校验归属；图内只保存必要数据和资源版本引用，不保存数据库连接或密钥。运行表的阶段用于查询与展示，不另建一套与图节点竞争的步骤执行引擎。
+对使用 LangGraph 的运行，另保存 `thread_id、graph_version`，关联检查点与业务 `run_id`。一个业务生成任务对应一个稳定的图线程，重试沿用该线程，新的计划修订使用新任务和新线程。`thread_id` 由服务端生成并校验归属；图内只保存必要数据和资源版本引用，不保存数据库连接或密钥。运行集合的阶段用于查询与展示，不另建一套与图节点竞争的步骤执行引擎。
 
 每次转换检查允许的前态，并以数据库版本号控制并发。已提交作答后若用户暂停，后台可完成或取消生成；重开会话不重复判分和发放经验值。
 
@@ -546,7 +555,7 @@ LangGraph 减少的是通用步骤调度与检查点代码；节点中的教学�
 - 恢复检查原题及策略版本是否仍有效，过期任务取消或重新计算。
 - 人工审核保存审核人、理由、内容版本及时间；恢复前重新鉴权。
 
-LangGraph 工作流配置 `langgraph-checkpoint-postgres` 的 `AsyncPostgresSaver`，检查点独立于业务表管理；内存检查点只用于本地实验。首版对需要崩溃恢复的图使用 `durability="sync"`，让检查点先持久化再推进下一步，并测量其写入开销。[检查点与持久化配置](https://docs.langchain.com/oss/python/langgraph/checkpointers)。
+LangGraph目标使用 `langgraph-checkpoint-mongodb` 的 `MongoDBSaver`，检查点与业务集合分开；具体同步/异步调用行为以锁定版本验证，不能仅替换类名就假定与旧异步适配等价。内存检查点仅用于本地实验。需要崩溃恢复的图采用经验证的持久化模式，测试节点执行、检查点写入与业务幂等的故障窗口。[MongoDB检查点适配](https://langchain-mongodb.readthedocs.io/en/stable/langgraph_checkpoint_mongodb/saver/langgraph.checkpoint.mongodb.saver.MongoDBSaver.html)。
 
 后台领取任务后，首次启动图，后续用同一线程恢复；进程重启后由任务扫描器重新发起调用，检查点本身不负责自动启动工作进程。没有检查点时依据业务运行记录判断是否首次启动，不能直接假定此前没有发生业务写入。恢复前检查用户归属、输入/内容版本、撤销状态和 `graph_version`；不兼容的旧图需保留对应执行版本或取消并重建任务，不能用新结构强行读取旧状态。
 
@@ -651,10 +660,10 @@ Qwen 标称窗口对该预算有充足容量，但仍须测试边界输入、截
 
 | 方案 | 适配性 | 主要代价 | 结论 |
 | --- | --- | --- | --- |
-| Mem0 OSS | 独立接入，提供记忆写入、搜索、修改与删除；有 pgvector 适配 | 抽取增加模型成本；版本变化、冲突与删除语义需要自己验证 | **推荐做 PoC** |
+| Mem0 OSS | 独立接入，提供记忆写入、搜索、修改与删除；有 MongoDB Vector Search 适配 | 抽取增加模型成本；版本变化、冲突与删除语义需要自己验证 | **推荐做 PoC** |
 | LangMem | 有可适配存储的核心 API，以及长期记忆管理能力 | 可结合 LangGraph Store；仍需验证抽取、隔离和生命周期 | 可行备选；本次引入 LangGraph 不自动替换已选 Mem0 路线。[官方说明](https://langchain-ai.github.io/langmem/) |
 | Zep / Graphiti 路线 | 适合关系、时序事实和图遍历 | Graphiti 引入图存储与实体关系治理；本项目暂缺多跳关系检索需求 | 后续研究，不作为 MVP 依赖。[Graphiti 概述](https://help.getzep.com/graphiti/getting-started/overview) |
-| 自建摘要 + SQL/pgvector | 依赖少、字段与行为可控 | 需要自己实现抽取、去重、检索与生命周期 | Mem0 PoC 不达标时的降级方案 |
+| 自建摘要 + MongoDB / Vector Search | 依赖少、字段与行为可控 | 需要自己实现抽取、去重、检索与生命周期 | Mem0 PoC 不达标时的降级方案 |
 
 Mem0 是**长期记忆组件**，短期上下文窗口仍由应用管理。RAG 知识库用于教材与知识依据，不能与个人记忆混成同一个无边界向量集合。
 
@@ -662,17 +671,17 @@ Mem0 是**长期记忆组件**，短期上下文窗口仍由应用管理。RAG �
 
 | 数据类型 | 示例 | 权威存储及读取方式 | 是否交给 Mem0 |
 | --- | --- | --- | --- |
-| 短期会话 | 当前题、尝试序列、对话、已用提示 | PostgreSQL 会话/事件表；按 `session_id` 顺序查询，组装最近窗口与摘要 | 不作为全文聊天历史库 |
-| 工作流执行状态 | 当前节点、中间结果、输入版本和暂停信息 | LangGraph PostgreSQL 检查点；通过图线程恢复，业务运行表保存归属与任务状态 | 不交给 Mem0；不作为正式成绩或计划的权威来源 |
-| 结构化长期状态 | 档案与方向、诊断快照、能力矩阵/证据与支架统计、计划/进度、知识点状态、分数、复习时间 | PostgreSQL 业务表，规则更新、SQL 精确读取；画像规则见第 3.5 节 | 不允许模型生成内容直接覆盖 |
-| 长期语义记忆 | 未结构化的偏好补充、有依据的历史困难摘要；明确字段始终以业务表为准 | 应用管理来源和状态，Mem0 + pgvector 提供语义召回 | 是，限白名单内容 |
+| 短期会话 | 当前题、尝试序列、对话、已用提示 | MongoDB 会话/事件集合；按 `session_id` 顺序查询，组装最近窗口与摘要 | 不作为全文聊天历史库 |
+| 工作流执行状态 | 当前节点、中间结果、输入版本和暂停信息 | LangGraph MongoDB 检查点；通过图线程恢复，业务运行集合保存归属与任务状态 | 不交给 Mem0；不作为正式成绩或计划的权威来源 |
+| 结构化长期状态 | 档案与方向、诊断快照、能力矩阵/证据与支架统计、计划/进度、知识点状态、分数、复习时间 | MongoDB 业务集合，规则更新、MongoDB精确读取；画像规则见第 3.5 节 | 不允许模型生成内容直接覆盖 |
+| 长期语义记忆 | 未结构化的偏好补充、有依据的历史困难摘要；明确字段始终以业务集合为准 | 应用管理来源和状态，Mem0 + MongoDB Vector Search 提供语义召回 | 是，限白名单内容 |
 | 教学知识 | 审核过的语法说明、例句和题目解析 | 题库/知识文档表及独立向量表；按内容版本查询 | 不放入个人记忆集合 |
 
 例如用户表示“希望英文解释、显示带调拼音，并多给例句”可成为偏好；“我已经完全掌握第三声变调”只是自述，不能直接修改知识掌握度。模型的一次错误解析也不能作为长期事实写回。
 
-LangGraph 检查点服务于执行恢复，Mem0 服务于长期语义召回，两者分别配置；业务数据经 SQL 读取。图状态中保存过的个人数据纳入同一用户的数据访问、保留与删除范围，不因它属于运行记录而长期保留。
+LangGraph 检查点服务于执行恢复，Mem0 服务于长期语义召回，两者分别配置；业务数据经MongoDB查询读取。图状态中保存过的个人数据纳入同一用户的数据访问、保留与删除范围，不因它属于运行记录而长期保留。
 
-### 6.3 国产模型与 PostgreSQL 的接入路径
+### 6.3 国产模型与 MongoDB 的接入路径
 
 Mem0 Python SDK 的默认组件包含 OpenAI LLM、OpenAI embedding、本地 Qdrant 和 SQLite 历史库，**不能直接使用无配置的 `Memory()` 上线**。需要显式替换全部相关组件。[默认组件](https://docs.mem0.ai/open-source/overview)
 
@@ -680,26 +689,26 @@ Mem0 Python SDK 的默认组件包含 OpenAI LLM、OpenAI embedding、本地 Qdr
 | --- | --- | --- |
 | 记忆抽取 LLM | 使用国产模型的 OpenAI 兼容入口；配置 `llm.provider`、模型、密钥与 `openai_base_url` | `provider="openai"` 是适配器名称，实际请求必须只到批准的国产服务域名 |
 | Embedding | 百炼 `text-embedding-v4`，PoC 固定 1024 维 | 它与 LLM 是两套配置；验证 embedder 的独立 endpoint、密钥、维度和请求内容 |
-| 向量存储 | `vector_store.provider="pgvector"`，独立集合/表和最小权限账号 | 所选 SDK 的字段名、维度、查询过滤、事务与升级行为必须实测 |
+| 向量存储 | `vector_store.provider="mongodb"`，独立集合和最小权限账号 | 所选 SDK 的字段名、维度、查询过滤、事务与升级行为必须实测 |
 | 历史与辅助存储 | 明确配置存储位置和 Docker 持久卷；不依赖容器临时文件 | 重启后历史仍在；逐项清点锁定版本实际使用的数据库与辅助存储 |
 | 遥测和外发 | 按锁定版本核查并关闭不需要的遥测；出站域名白名单 | 用网络记录证明 LLM 与 embedding 均未意外访问默认服务 |
 
-Mem0 文档列出 LLM 的 `openai_base_url` 及 pgvector 配置；embedding 的具体兼容参数应以锁定版本代码和 PoC 为准，不套用 LLM 字段。如果不能直接适配，就实现一个薄的 embedder 适配器，不能悄悄退回默认 OpenAI embedding。[LLM 配置](https://docs.mem0.ai/components/llms/config)、[pgvector 配置](https://docs.mem0.ai/components/vectordbs/dbs/pgvector)
+Mem0目标使用 `vector_store.provider="mongodb"`，显式指定mongo_uri、db_name、collection_name，并核对锁定版本的维度和索引参数。LLM与Embedding的兼容配置分别验证；不能套用同一组字段或自动退回默认供应商。MongoDB向量适配不保证所有辅助历史存储也自动迁入MongoDB，需逐项盘点，无法满足持久化和删除要求则关闭Mem0。[MongoDB适配配置](https://github.com/mem0ai/mem0/blob/main/docs/components/vectordbs/dbs/mongodb.mdx)
 
 百炼文档确认 `text-embedding-v4` 支持中英文等语言、OpenAI 兼容调用和 1024 维输出。本项目选择它是为控制接口数量，是否提高实际召回率仍由评测决定。[Embedding 文档](https://help.aliyun.com/zh/model-studio/embedding)
 
-当前 Compose 的 `postgres:17-alpine` 不能视为已安装 vector 扩展。PoC 需换用与 PostgreSQL 17 匹配的 pgvector 镜像或受控构建镜像，并执行扩展迁移；固定镜像版本和 digest，先验证已有数据兼容性。
+当前Compose仍为旧数据库，MongoDB及搜索部署尚未落地。PoC必须选择支持Vector Search的Atlas环境或兼容的自建mongod/mongot组合，锁定版本、索引定义及资源配置；普通MongoDB容器不会自动具备向量检索能力。业务事务还要求副本集。旧卷经导出/转换后导入新卷，不可直接换镜像复用数据目录。[部署选项](https://www.mongodb.com/docs/vector-search/deployment/deployment-options/)
 
 ### 6.4 为什么不是只用 KV，为什么先不选专用向量数据库
 
-KV 和 SQL 精确读取适合“本用户的当前等级是多少”；语义检索适合“用户过去在哪类条件句上反复出错”，两者解决不同查找问题。保存权限、分数、题目状态不需要向量化。
+KV 和 MongoDB精确读取适合“本用户的当前等级是多少”；语义检索适合“用户过去在哪类条件句上反复出错”，两者解决不同查找问题。保存权限、分数、题目状态不需要向量化。
 
 | 方案 | 本项目评估 |
 | --- | --- |
-| PostgreSQL + pgvector | **优先**。复用现有数据库、备份与运维；适合先建立小规模可测基线，支持精确或近似向量检索。[官方项目](https://github.com/pgvector/pgvector) |
+| MongoDB + Vector Search | **采用的目标**。文档存储与向量检索统一选型，索引、元数据过滤和搜索可见性仍需独立验收。[官方说明](https://www.mongodb.com/docs/vector-search/) |
 | Milvus | 作为专用向量服务的后续候选；当前规模没有证据证明额外组件必要，先不增加运维面 |
 | Pinecone | 托管路线的后续候选；需另行验证服务地域、数据处理、费用及账户条件，首版不增加外部记忆托管 |
-| Weaviate | 可作为独立检索服务候选；首版没有超出既有 PostgreSQL 的已验证需求 |
+| Weaviate | 可作为独立检索服务候选；当前没有证据要求在MongoDB目标方案之外增加该服务 |
 | Redis / 传统 KV | 可缓存会话快照和限流计数，但不是长期业务事实与语义检索的统一替代品；首版不强制引入 |
 
 先使用小规模精确向量检索建立召回基线，数据增长后评估 HNSW。带用户过滤的近似索引可能影响召回条数，需要按实际用户数据分布测量，不能仅以总向量数宣称必须迁移。
@@ -724,7 +733,7 @@ Mem0 的 `expiration_date` 可以隐藏过期记忆，但不物理删除；文�
 
 建议门槛：相关记忆 Recall@5 ≥90%；过期和已撤销记忆不进入最终上下文；跨用户泄露 0；删除后的搜索和按 ID 访问均被拒绝；重启不丢已确认记忆；外发 endpoint 审查通过。Recall@5 的标注单元是应该召回的有效事实，报告命中数与分母。
 
-若国产 embedding 不兼容、冲突治理或辅助存储删除无法验证，首版关闭语义长期记忆，保留“结构化偏好 + 会话摘要 + SQL 查询”，不让记忆组件阻塞核心学习闭环。此时报告应明确 Mem0 未获准接入，不将其标记完成。
+若国产 embedding 不兼容、冲突治理或辅助存储删除无法验证，首版关闭语义长期记忆，保留“结构化偏好 + 会话摘要 + MongoDB查询”，不让记忆组件阻塞核心学习闭环。此时报告应明确 Mem0 未获准接入，不将其标记完成。
 
 ## 7. 工具调用与集成：OpenAI 兼容 Schema，暂不引入 MCP
 
@@ -781,7 +790,7 @@ SDK、LangGraph 节点和后台任务的重试共同计入总次数与时间；�
 
 ### 8.1 为什么不对每次作答都做 RAG
 
-当前题与审核解析已由 `task_id` 确定，优先 SQL 精确查询。方向资料发现、学习计划的主题材料组织、跨题型解释、知识点补充和迁移题候选生成使用检索。RAG 提供相关材料与来源；规划规则决定课程顺序和先修关系，判分、掌握度估计与权限仍由业务模块负责。
+当前题与审核解析已由 `task_id` 确定，优先 MongoDB精确查询。方向资料发现、学习计划的主题材料组织、跨题型解释、知识点补充和迁移题候选生成使用检索。RAG 提供相关材料与来源；规划规则决定课程顺序和先修关系，判分、掌握度估计与权限仍由业务模块负责。
 
 ### 8.2 检索方案
 
@@ -793,7 +802,7 @@ SDK、LangGraph 节点和后台任务的重试共同计入总次数与时间；�
 
 建议实现：先按审核状态、内容版本、主题方向、知识点、语言难度、`language_dimension`、`cognitive_level` 和权限过滤；目标难度与能力单元格来自第 3.5 节的教学决策。向量召回 top 10，关键词召回 top 10，用 RRF 融合去重，再取最多 4 个片段。RRF 初值可设 `score(d)=Σ 1/(60+rank_i(d))`，这是实验参数，需在验证集固定后评估。
 
-关键词通道对英文释义使用 PostgreSQL `tsvector + GIN` 与 `ts_rank_cd`；汉字和带调拼音先按规范字段及知识点标签精确匹配，不依赖默认英文分词处理汉语。汉语长段检索的分词方案另做实验；保留声调符号与无调索引的区分，不能把去声调结果当作声调正确性依据。**PostgreSQL 内置全文排序不是 BM25**；若要报告与 BM25 的比较，离线单独建立真实 BM25 基线，不能给 `ts_rank_cd` 换名。[PostgreSQL 全文查询与排序](https://www.postgresql.org/docs/17/textsearch-controls.html)
+关键词通道目标使用MongoDB Search，并在锁定部署中验证语言分析器、字段映射与相关性评分；普通集合索引不等于已配置全文搜索。汉字和带调拼音先按规范字段及知识点标签精确匹配，长段汉语分词另做实验，保留有调/无调区分。关键词分数与向量分数不直接相加，混合检索使用独立评测和融合策略；不能把普通精确查询或旧全文排序改名为BM25。[MongoDB Search](https://www.mongodb.com/docs/atlas/atlas-search/)
 
 ### 8.3 Chunking 与答案隔离
 
@@ -807,7 +816,7 @@ SDK、LangGraph 节点和后台任务的重试共同计入总次数与时间；�
 
 ### 8.4 Rerank 是否必要
 
-首版不将额外 reranker 放在在线必经路径。建立 50 条有人工相关性标注的查询，包含同义词、中英混合、相近语法和无答案查询，比较 SQL/关键词、向量、混合三种路线的 Recall@5、MRR@5、延迟及无关材料进入率。
+首版不将额外 reranker 放在在线必经路径。建立 50 条有人工相关性标注的查询，包含同义词、中英混合、相近语法和无答案查询，比较 精确/关键词、向量、混合三种路线的 Recall@5、MRR@5、延迟及无关材料进入率。
 
 建议门槛为混合 Recall@5 ≥90%，且相对最佳单通道提高至少 5 个百分点。未提高就保留较简单路线。只有当候选召回充分但最终排序较差，且 rerank 可提高 MRR@5 至少 0.05、额外 P95 ≤300ms 时再引入；这些是拟议门槛，尚无测量结果。
 
@@ -829,9 +838,9 @@ SDK、LangGraph 节点和后台任务的重试共同计入总次数与时间；�
 
 用户提交作答时，先在短数据库事务中保存事件、更新掌握度和奖励、确定策略动作，返回已接收状态或已审核反馈。生成型反馈可以异步等待模型，由客户端按 `run_id` 查询；需要进度时再提供 SSE。
 
-FastAPI 路由和外部模型/记忆 HTTP 调用采用异步 I/O。数据库选用 SQLAlchemy async API 与适配的 psycopg 配置，每个请求/任务使用自己的会话；不能在 `async def` 中直接执行长时间同步 SDK 或数据库操作。Mem0 若不能全链路异步，则在后端的受限工作线程执行，并设置并发上限。[FastAPI 并发说明](https://fastapi.tiangolo.com/async/)、[SQLAlchemy AsyncSession](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)
+FastAPI和外部模型调用按现有同步/异步边界接入。首轮MongoDB仓储采用同步PyMongo，在同步路由或受限线程池执行；后续需要原生异步数据库I/O时使用经验证的PyMongo Async API。每个事务使用独立ClientSession，不能跨并发任务共享；不能在async def直接执行阻塞SDK。Mem0和检查点适配的执行方式也需实测。[PyMongo异步API](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/reference/migration/)
 
-学习规划请求先在业务事务中写运行记录和 Outbox，返回 `run_id`。受限后台执行器领取任务后通过 LangGraph 异步调用入口执行或恢复图，使用 `AsyncPostgresSaver`；API 请求不承担完整后台任务的生命周期。重启时扫描可领取的持久化任务，再按检查点恢复，不能仅依靠进程内协程或 FastAPI 临时后台回调。
+学习规划请求先在MongoDB事务中写运行记录和Outbox，返回run_id。受限后台执行器领取任务后通过LangGraph执行或恢复图，配置MongoDB检查点适配；同步与异步入口按锁定版本确定。API请求不承担完整后台任务生命周期。重启扫描可领取任务，再按检查点恢复；业务最终提交仍以run_id去重，不能仅依靠进程内协程。
 
 上游可用流式接口改善连接与处理体验，但**生成文本完成校验前不向学生展示原始 token**。前端可流式接收“已接收、生成中、已降级、完成”等状态事件，最终展示已校验内容。重连按运行 ID 读取已提交结果，防止重复提交。
 
@@ -839,13 +848,13 @@ FastAPI 路由和外部模型/记忆 HTTP 调用采用异步 I/O。数据库选�
 
 现有[前端 Dockerfile](../../infrastructure/docker/frontend.Dockerfile)采用多阶段构建：先在 `node:22-alpine` 中执行 npm 依赖安装与 `npm run build`，再把生成的 `dist` 静态资源复制到 Nginx 镜像。Node.js 用于前端构建阶段，最终前端容器由 Nginx 提供页面，业务请求由 Python/FastAPI 后端处理；当前方案未配置 Node.js 业务 API 或服务端页面渲染。
 
-保留现有 gateway、frontend、backend、database。可选 Mem0 模块首先内嵌 backend，按 ADR-0001 保持模块化单体；学习数据与向量可共用 PostgreSQL 实例，使用不同表/Schema、角色和备份策略。Mem0 本地辅助存储使用独立持久卷，PoC 阶段由**单实例、单工作进程后端**拥有；不通过共享 SQLite 文件支持多进程/多实例。未完成这一验证前，不增加 Uvicorn worker 数量或复制包含 Mem0 的后端。
+保留gateway、frontend、backend与database职责，将目标database改为MongoDB副本集。业务、检查点、教学知识和语义记忆使用不同集合及权限，是否分库按备份/保留需求确定；搜索使用托管服务或单独mongot部署。Mem0可先内嵌backend，但必须盘点其辅助历史存储，不能假设设置向量provider就已完成全部持久化。未通过并发与恢复验证前保持单应用实例，扩容依据实测。
 
-LangGraph 首先作为 backend 内的 Python 库运行，后台执行器随应用启动并由数据库租约约束并发，不新增独立 LangGraph 服务。实施时加入并锁定 `langgraph`、`langgraph-checkpoint-postgres` 及兼容依赖，初始化检查点表；检查点使用独立表/Schema 与持久化 PostgreSQL 卷，并纳入备份、保留与删除策略。依赖清单和 Compose 本次尚未修改。
+LangGraph先作为backend内的Python库运行，后台执行器由MongoDB租约约束并发。接入时锁定langgraph、langgraph-checkpoint-mongodb及兼容依赖，初始化独立检查点集合和索引，纳入用户删除、保留与恢复流程。具体异步能力必须验证，不能把MongoDBSaver视作旧适配器的无条件等价替换。依赖和Compose本次未修改。
 
 必须补齐：
 
-- 依赖锁文件、可复现安装、固定基础镜像和 pgvector 版本；构建产物与运行镜像可追溯。
+- 依赖锁文件、可复现安装、固定基础镜像和 MongoDB Vector Search 版本；构建产物与运行镜像可追溯。
 - 数据库迁移、健康检查和就绪检查；`depends_on` 本身不表示数据库已就绪。[Compose 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)
 - 从环境注入数据库密码和模型密钥，替换当前演示默认密码；只公开网关，后端业务端口与数据库不直接暴露到公网。
 - HTTPS、资源限制、非 root 运行、日志轮转、数据库备份与恢复演练；明确持久卷和镜像回滚方式。
@@ -855,16 +864,16 @@ LangGraph 首先作为 backend 内的 Python 库运行，后台执行器随应�
 
 ### 9.3 多实例、后台任务与一致性
 
-业务状态统一放 PostgreSQL，API 不依赖本地进程会话。采用：
+业务状态统一放 MongoDB，API 不依赖本地进程会话。采用：
 
 | 问题 | 设计 |
 | --- | --- |
 | 重复作答 | 唯一键 `user_id + session_id + client_event_id`，事务内更新成绩与掌握度 |
-| 多请求推进同一会话 | 乐观锁 `state_version` 或行锁；拒绝冲突版本并返回最新状态 |
+| 多请求推进同一会话 | 匹配 `state_version` 的原子条件更新；跨集合使用事务；拒绝冲突版本并返回最新状态 |
 | 数据已写入但规划/记忆任务未产生 | 同一事务写业务事件、运行记录和 outbox，提交后后台读取 |
-| 工作进程中断 | 租约到期后重新领取；图任务沿用 `thread_id` 从 PostgreSQL 检查点恢复；普通任务按业务幂等规则恢复 |
+| 工作进程中断 | 租约到期后重新领取；图任务沿用 `thread_id` 从 MongoDB 检查点恢复；普通任务按业务幂等规则恢复 |
 | 同一图被并发恢复 | 按线程串行领取并续租；失租停止推进，业务提交再次校验任务拥有权和输入版本 |
-| 业务结果已提交而检查点未完成 | 以 `run_id` 读取已有提交结果并结束；业务表为最终结果依据，禁止再次生效 |
+| 业务结果已提交而检查点未完成 | 以 `run_id` 读取已有提交结果并结束；业务集合为最终结果依据，禁止再次生效 |
 | 记忆重复写入 | `source_event_id + extractor_version` 作为去重依据，同用户同偏好键串行处理 |
 | 用户删除与任务竞争 | 用户数据代次/撤销标记；执行和提交时再次检查，旧任务不能重建已删除记忆 |
 | Mem0 扩实例 | 先验证全部存储与历史后端的共享和并发能力；否则先经 ADR 评审拆分记忆边界，再扩 API，不能直接复制内嵌 Mem0 的后端 |
@@ -873,7 +882,7 @@ LangGraph 首先作为 backend 内的 Python 库运行，后台执行器随应�
 
 ### 9.4 是否需要沙箱
 
-MVP 不提供 Python、Shell、任意 SQL 或任意 URL 工具，因此不引入代码执行沙箱服务。普通 Docker 容器不能被当作任意不可信代码的充分安全边界。未来确需执行代码时，另设隔离环境，限制网络、文件、CPU、内存与时间，不挂载密钥、宿主 Docker socket 或业务数据库凭据。
+MVP 不提供 Python、Shell、任意数据库查询 或任意 URL 工具，因此不引入代码执行沙箱服务。普通 Docker 容器不能被当作任意不可信代码的充分安全边界。未来确需执行代码时，另设隔离环境，限制网络、文件、CPU、内存与时间，不挂载密钥、宿主 Docker socket 或业务数据库凭据。
 
 ## 10. 成本与性能：带假设的预算模型
 
@@ -941,7 +950,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 
 学生只访问自己的学习数据；内容审核者处理候选题；研究角色仅使用授权的去标识化数据集。身份来自后端认证，模型参数和浏览器传入的 `user_id` 不能决定访问范围。
 
-后端对每次对象读取、修改和记忆按 ID 操作检查归属。数据库运行角色使用最小权限；需要进一步隔离时增加行级策略并验证连接池中的用户上下文，不能仅依靠客户端传过滤条件。
+后端对每次对象读取、修改和记忆按ID操作检查归属。MongoDB运行角色限制到必要数据库/集合；应用查询从认证上下文注入user_id并复核关联对象，不能只依赖客户端过滤条件，也不假设存在SQL式行级策略。跨用户隔离通过真实仓储测试验证。
 
 成绩和奖励由业务事务计算；内容发布、数据导出和删除走专门授权流程及审计，模型只可提供建议。UI 展示简短策略原因，审计不保存模型隐式思考过程。
 
@@ -973,9 +982,9 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 
 | 工作线 | 必须学习的新能力 | 学习资料 | 最小学习产物 |
 | --- | --- | --- | --- |
-| A：后端与策略 | FastAPI 异步、Pydantic Schema、SQLAlchemy 事务、幂等与状态转换、Alembic | [FastAPI](https://fastapi.tiangolo.com/async/)、[SQLAlchemy](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)、[Alembic 教程](https://alembic.sqlalchemy.org/en/latest/tutorial.html) | 一条作答→规则干预→持久化结果的合成流程，重复提交不重复计分 |
+| A：后端与策略 | FastAPI、Pydantic、PyMongo事务、条件更新、唯一索引和版本化数据升级 | [PyMongo事务](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/transactions/) | 一条作答→规则干预→持久化结果的合成流程，重复提交不重复计分 |
 | B：模型与评测 | 国产模型兼容 API、Function Calling、结构化输出、模型差异适配、token 与延迟评估 | [Qwen Function Calling](https://help.aliyun.com/zh/model-studio/qwen-function-calling)、[DeepSeek](https://api-docs.deepseek.com/guides/tool_calls/)、[OpenAI 协议参考](https://developers.openai.com/api/docs/guides/function-calling) | 双候选契约实验、输出校验、失败回退与固定集对比表 |
-| C：记忆与检索 | Mem0 OSS 配置、国产 embedding、pgvector、全文检索、摘要与记忆生命周期 | [Mem0 配置](https://docs.mem0.ai/open-source/configuration)、[pgvector](https://github.com/pgvector/pgvector)、[全文检索](https://www.postgresql.org/docs/17/textsearch-controls.html) | 两次会话记忆演示，纠正/到期/删除实验，三种检索路线对照 |
+| C：记忆与检索 | Mem0 MongoDB适配、国产embedding、Vector Search、摘要与生命周期 | [Mem0适配](https://github.com/mem0ai/mem0/blob/main/docs/components/vectordbs/dbs/mongodb.mdx)、[Vector Search](https://www.mongodb.com/docs/vector-search/) | 两次会话记忆演示，纠正/到期/删除实验，三种检索路线对照 |
 | D：前端、测试与部署 | Vue 状态展示、run_id 轮询/可选 SSE、Docker 健康检查、日志关联、测试与压测 | 仓库前端/测试说明、[Compose](https://docs.docker.com/compose/how-tos/startup-order/)、[Playwright](https://playwright.dev/docs/intro)、[Pytest](https://docs.pytest.org/en/stable/getting-started.html) | 可观察处理状态的最小 H5 页面、Compose 启动与重启演练、验收报告 |
 
 原历史提案未把 LangGraph、CrewAI、AutoGen、K8s、大模型微调列为必学项；其中 LangGraph 的取舍已被第 4 节的新方案替代。原提案的教育策略学习为：A/B 共同学习如何将“有效失败与支架”转成可回放阈值和等级约束，只形成规则基线，不把未验证理论效应写成产品结论。
@@ -988,7 +997,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 | 10-16（D2） | A 建状态/事务小实验；B 验证 Qwen/DeepSeek 最小调用；C 明确 Mem0 全部组件；D 复核现有前端锁文件与 Demo 测试，补后端锁定方案 | A/B/C/D | 用 mock 可复现完整调用契约；真实 endpoint 的可用性或阻塞原因有记录 |
 | 10-17 至 10-18（D3–4） | 自学复盘和交叉阅读；异步检查 Schema、干预边界与样本标注 | 各线复核者 | 100 个教学情境与 50 个工具样本初版；周末可弹性安排，不设必须上线节点 |
 | 10-19（D5） | 工具执行器：白名单、对象归属、超时、错误返回；完成五级规则基线 | A/B | 越权/未知工具被拒绝；0 级不调用 LLM；保留失败样例 |
-| 10-20（D6） | Mem0 接国产 LLM + embedding + pgvector；测试跨会话检索与摘要预算 | C，B 复核 | 网络记录确认实际外发域名；偏好写入后下次会话能检索；无密钥入库 |
+| 10-20（D6） | Mem0 接国产 LLM + embedding + MongoDB Vector Search；测试跨会话检索与摘要预算 | C，B 复核 | 网络记录确认实际外发域名；偏好写入后下次会话能检索；无密钥入库 |
 | 10-21（D7） | 第一周评审；冻结模型与 Mem0 实验版本；检查失败回退和恢复设计 | 全体 | **L1 里程碑**：最小闭环演示、依赖清单、待解决问题；不通过的组件保持可关闭 |
 | 10-22（D8） | 记忆纠正、失效、删除、跨用户隔离；内容分块与答案隔离 | C/A | 生命周期和隔离测试记录；删除/过期记忆不进入最终上下文 |
 | 10-23（D9） | 建关键词/BM25、向量、混合检索实验；批量运行模型固定集 | C/B，D 收集指标 | 50 条检索标注集；模型原始响应、usage、耗时和人工标注可复现 |
@@ -1015,7 +1024,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 | `tests/ai-evaluation/` | 固定情境、人工标注规则、模型输出与指标汇总；只提交合成/去标识化数据 |
 | `code/backend/tests/integration/` | 工具授权、供应商契约、幂等、记忆与恢复测试 |
 | `docs/software/experiments/` | 运行环境、版本、重放命令、性能/成本与失败案例 |
-| `docs/adr/` | 原生编排、国产模型、Mem0/pgvector、部署与数据边界的 Proposed/Accepted 决策 |
+| `docs/adr/` | 原生编排、国产模型、Mem0/MongoDB Vector Search、部署与数据边界的 Proposed/Accepted 决策 |
 | GitHub Issues / Milestones | 按工作线记录负责人、证据、依赖与完成标准；另行配置，不视为本报告已执行 |
 
 ## 13. 落地顺序、风险与决策记录
@@ -1023,7 +1032,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 ### 13.1 实施顺序
 
 1. 先固定审核题库、方向目录、画像维度/评分策略、诊断与计划的数据契约；补齐作答、支架及证据来源，打通前测→画像→方向→规则计划→单元学习的服务端闭环。
-2. 在学习计划生成中接入 LangGraph 与 PostgreSQL checkpointer，复用原生模型 Adapter、主题检索与规则校验；补齐 Outbox 领取、总预算和回退。
+2. 在学习计划生成中接入 LangGraph 与 MongoDB checkpointer，复用原生模型 Adapter、主题检索与规则校验；补齐 Outbox 领取、总预算和回退。
 3. 完成图中断/重启恢复、业务幂等提交、画像版本、计划修订与进度衔接；验证生成期间画像/方向变化、重复作答和内容失效等情形。随后将图编排复用于候选题生成及审核暂停。
 4. 增加可关闭的 Mem0 语义记忆；短期上下文和结构化偏好始终可独立工作。
 5. 验证主题检索覆盖与计划适配性、模型质量和成本；依据检索指标决定是否 rerank，并验证备选模型。
@@ -1033,8 +1042,8 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 
 | 风险 | 早期信号 | 应对与责任工作线 |
 | --- | --- | --- |
-| 框架接入被误解为业务可靠性已完成 | 无限重试、恢复后重复生效、图状态覆盖正式成绩 | 共用总预算、幂等业务提交、图检查点与业务表分责；A/B |
-| 图版本或检查点配置不兼容 | 重启丢步骤、升级后旧任务无法恢复 | PostgreSQL 持久化、锁定依赖与 graph_version、保留兼容执行版本或取消重建；A/D |
+| 框架接入被误解为业务可靠性已完成 | 无限重试、恢复后重复生效、图状态覆盖正式成绩 | 共用总预算、幂等业务提交、图检查点与业务集合分责；A/B |
+| 图版本或检查点配置不兼容 | 重启丢步骤、升级后旧任务无法恢复 | MongoDB 持久化、锁定依赖与 graph_version、保留兼容执行版本或取消重建；A/D |
 | 轻提示泄题或错误讲解 | 固定集出现答案直接暴露、知识错误 | 分级材料裁剪、人工复核、审核模板；B/C |
 | 少量证据或辅助作答被误报为稳定能力 | 未测格显示零分、重复作答增加置信度、看答案后记为独立掌握 | 空值与证据状态分离；按练习实例去重，记录实际最高提示与评分策略版本；A/C |
 | Mem0 默认组件或遥测意外外发 | 实际请求域名不在配置清单 | 显式配置 LLM/embedding/存储，核查出站，失败禁用记忆；C/D |
@@ -1050,7 +1059,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 | --- | --- | --- |
 | LangGraph 局部工作流 + 原生模型 API + Python 领域规则 | 用户已确认选型；独立 ADR 待记录，实施待验证；沿用 ADR-0001 的单体与分层 | 学习计划流程、持久化恢复、总预算、重复提交和故障回退通过 |
 | 国产模型默认候选与备选 | Proposed | 同集质量、工具、延迟与数据地域测试通过，预算确认 |
-| Mem0 OSS + pgvector 长期语义记忆 | Proposed | 国产组件、隔离、更新、删除和重启测试通过 |
+| Mem0 OSS + MongoDB Vector Search 长期语义记忆 | Proposed | 国产组件、隔离、更新、删除和重启测试通过 |
 | Docker Compose 试点部署 | Proposed，符合用户方向 | 可复现构建、健康检查、数据卷、恢复与密钥配置验证 |
 
 尚待团队补充的决策输入：成员与可投入时间、模型账户/地域/配额、模型及基础设施预算、首批题库授权、数据保留与研究审批要求。这些不影响当前报告形成，但影响后续组件准入和实际排期。第 3.5 节给出了画像初始设计，仍需确定各维度实际题量、内容覆盖、开放题量规和权重/阈值的校准方法，以及计划完成与调整条件；不将 BKT 等候选算法或对话中的基础设施建议自动视为已采纳。
@@ -1070,7 +1079,7 @@ Embedding 单价示例取 `text-embedding-v4` 北京地域每千输入 tokens 0.
 
 原调研的外部文档查阅于 2026-10-15；LangChain/LangGraph 在 2026-11-04 重新查阅。具体支持能力、价格、SDK 接口和服务地域可能变化。本文各技术事实在正文就近链接官方文档；学习资料链接用于后续阅读，不代表团队已学习或实验已完成。厂商通用基准不直接作为 OwlOwlGo 的教学效果、召回率或延迟结论。
 
-本次工作流选型依据：[LangGraph 概述](https://docs.langchain.com/oss/python/langgraph/overview)、[检查点与 PostgreSQL 持久化](https://docs.langchain.com/oss/python/langgraph/checkpointers)、[故障恢复与幂等](https://docs.langchain.com/oss/python/langgraph/fault-tolerance)、[暂停与继续](https://docs.langchain.com/oss/python/langgraph/interrupts)。
+本次工作流选型依据：[LangGraph 概述](https://docs.langchain.com/oss/python/langgraph/overview)、[检查点与 MongoDB 持久化](https://docs.langchain.com/oss/python/langgraph/checkpointers)、[故障恢复与幂等](https://docs.langchain.com/oss/python/langgraph/fault-tolerance)、[暂停与继续](https://docs.langchain.com/oss/python/langgraph/interrupts)。
 
 后续评审应保留锁定版本、实验环境和原始结果，使报告结论能由代码、数据与运行记录逐项复核。
 

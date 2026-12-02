@@ -1,5 +1,7 @@
 # 项目文档与课程成果
 
+> 2026-12-01：正式数据库方案统一为MongoDB，见[选型决策](adr/0002-use-mongodb.md)。代码尚未迁移；旧实现的可执行命令集中在[迁移前运行说明](software/current-storage-runtime.md)。
+
 [返回项目首页](../README.md)
 
 本目录保存随代码版本维护的正式文档。详细功能、设计和项目管理信息通过下列入口查看。
@@ -16,11 +18,13 @@
 | 算法设计 | [算法文档说明](algorithm/README.md) | 调研、策略与参数文档的维护要求 |
 | 算法设计 | [RockStartIT AI Tutor 论文调研](algorithm/research.md) | 课程知识库、教学控制、用户评价、研究局限与项目启示 |
 | 软件设计 | [系统架构与技术方案调研报告](software/architecture.md) | 正式学习流程、核心技术选型、上下文/记忆/恢复实现、历史自学提案 |
+| 软件设计 | [当前代码架构](software/code-architecture.md) | 实际模块、调用关系、结构调整及后续维护边界 |
 | 软件设计 | [页面与功能设计](software/product-design.md) | 页面结构、用户旅程、功能优先级 |
 | 软件设计 | [数据模型](software/data-model.md) | 方向、诊断、计划修订、汉语内容、学习事件与复习关系 |
+| 接口调用 | [RAG 接口与调用方法](software/rag-api.md) | 入库授权、自动切片入库、检索参数、curl/Python/前端调用与联调验收 |
 | 软件设计 | [API 边界](software/api-contract.md) | 前测、方向、计划生成/修订与学习接口及一致性约束 |
 | 软件设计 | [架构决策记录](adr/README.md) | 决策的背景、选择与影响 |
-| 开发与部署 | [PostgreSQL接入计划](software/postgresql-integration-plan.md) | 当前缺口、表职责、事务、历史迁移、对账与回退 |
+| 开发与部署 | [MongoDB接入计划](software/mongodb-integration-plan.md) | 副本集、集合分工、事务、历史迁移、对账与回退 |
 | 开发与部署 | [开发与配置指南](development.md) | 环境变量、Docker Compose 与检查命令 |
 | 项目管理 | [项目计划](mgmt/project-plan.md) | 17 周安排、工作项、里程碑与风险 |
 | 项目管理 | [管理文档说明](mgmt/README.md) | 计划、沟通和风险文档的维护边界 |
@@ -50,3 +54,5 @@
 
 会议纪要、FAQ、学习资料和过程讨论使用 GitHub Wiki。文档协作规则见[贡献指南](../CONTRIBUTING.md)。
 
+
+- [RAG 基础模块与调用指南](software/rag.md)：MongoDB Vector Search迁移、资料入库、共享检索服务和接口契约。

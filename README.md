@@ -5,7 +5,7 @@
 
 OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，目标是根据作答表现调整任务难度，并在合适时机提供渐进提示与讲解。项目采用 Vue 3 + TypeScript 前端和 Python + FastAPI 后端。
 
-**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、8 题拼音声调前测、4 个方向共 20 个单元、每个方向 10 题后测，以及基于真实作答的七维 × 六层证据画像。题库与课程由后端统一提供，登录用户的草稿、判分、完成记录和分析保存在 JSON 文件中。DeepSeek 可选用于前测建议，配置见[学习分析说明](docs/software/learning-agent.md)。操作与验收见[完整学习链路](docs/software/server-unit-demo.md)。PostgreSQL、RAG、LangGraph 和动态课程生成仍待实现。
+**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、8 题拼音声调前测、4 个方向共 20 个单元、每个方向 10 题后测，以及基于真实作答的七维 × 六层证据画像。题库与课程由后端统一提供，登录用户的草稿、判分、完成记录和分析保存在 JSON 文件中。DeepSeek 可选用于前测建议，配置见[学习分析说明](docs/software/learning-agent.md)。操作与验收见[完整学习链路](docs/software/server-unit-demo.md)。RAG 基础检索模块已实现、默认关闭；LangGraph 和动态课程生成仍待实现。**正式数据库方案已统一为 MongoDB，代码迁移尚未实施**；当前账号与RAG仍使用旧数据库适配，学习仍为JSON。目标见[MongoDB接入计划](docs/software/mongodb-integration-plan.md)，当前运行见[迁移前说明](docs/software/current-storage-runtime.md)。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@ OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，
 - Node.js 22+、npm 10+；
 - Python 3.12+。
 
-账号注册和登录使用 FastAPI + 本地 JSON 文件，不依赖外部数据库或 LLM 服务；课程与题目浏览也需要启动后端，游客可预览，登录后可提交测验。账号运行与迁移说明见 [账号体系](docs/software/accounts.md)。后续业务开发规划使用 PostgreSQL 17；Docker Compose 与环境变量说明见[开发与配置指南](docs/development.md)。
+目标为 FastAPI + MongoDB（副本集），RAG使用MongoDB Vector Search。MongoDB驱动、连接配置、Compose和CI仍待实现，不能只修改连接串启动。下面的快速开始适用于当前迁移前代码；账号不依赖LLM。课程与题目浏览需要后端，游客可预览，登录后可提交测验。
 
 ### 1. 获取代码
 
@@ -44,10 +44,11 @@ python -m venv .venv
 source .venv/bin/activate
 ```
 
-然后安装依赖并启动：
+先按[迁移前运行说明](docs/software/current-storage-runtime.md)准备现有数据库和 `.env`，然后安装依赖、执行旧数据库初始化并启动。以下命令不接入MongoDB：
 
 ```bash
 python -m pip install -e ".[dev]"
+python -m app.db.manage init
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -115,6 +116,7 @@ OwlOwlGo-ECNU/
 | [工程问题定义](docs/requirements/problem_definition.md) | 背景、目标用户与 MVP 边界 |
 | [功能规格](docs/requirements/functional_spec.md) / [非功能需求](docs/requirements/nonfunctional_spec.md) | 详细需求与验收标准 |
 | [系统架构](docs/software/architecture.md) | 技术栈、模块关系与设计约束 |
+| [当前代码架构](docs/software/code-architecture.md) | 已实现模块、调用关系、结构评估与维护边界 |
 | [开发与配置指南](docs/development.md) | 环境配置、容器启动与开发检查 |
 | [项目计划](docs/mgmt/project-plan.md) | 17 周安排、完成度与风险 |
 | [贡献指南](CONTRIBUTING.md) | 分支、提交、Issue 与 PR 流程 |
@@ -132,3 +134,5 @@ OwlOwlGo-ECNU/
 - [系统架构与模块职责](docs/software/architecture.md)
 - [数据模型草案](docs/software/data-model.md)
 - [API 边界草案](docs/software/api-contract.md)
+
+RAG 入库、检索与团队调用见[基础模块指南](docs/software/rag.md)。
