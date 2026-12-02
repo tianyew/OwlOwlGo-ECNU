@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from pymongo import ASCENDING, MongoClient, timeout
 from pymongo.database import Database
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import ConfigurationError, DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
@@ -154,12 +154,15 @@ def initialize_schema(db):
             db.migration_locks.delete_one({"_id": "accounts", "owner": owner})
 
 
-def open_content_db(uri: str | None) -> tuple[object, Database]:
+def open_content_db(uri: str | None, database_name: str = DEFAULT_DB) -> tuple[object, Database]:
     if uri:
         client: object = MongoClient(uri)
-        database = client.get_default_database()  # type: ignore[union-attr]
-        if getattr(database, "name", None) in {None, "test"}:
-            database = client[DEFAULT_DB]  # type: ignore[index]
+        try:
+            database = client.get_default_database()  # type: ignore[union-attr]
+            if getattr(database, "name", None) in {None, "test"}:
+                database = client[database_name]  # type: ignore[index]
+        except ConfigurationError:
+            database = client[database_name]  # type: ignore[index]
         return client, database
     import mongomock
 

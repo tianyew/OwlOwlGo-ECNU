@@ -113,12 +113,14 @@ def create_app(
         settings.owl_learning_file
         or (data_path or settings.owl_account_file).with_name("learning.json")
     )
-    mongo_uri = settings.mongodb_uri.get_secret_value().strip() or None
-    if data_path is not None:
-        mongo_uri = None
-    _mongo_client, content_db = open_content_db(mongo_uri)
-    ensure_content_indexes(content_db)
-    application.state.mongo_client = _mongo_client
+    if mongo_db is not None:
+        ensure_content_indexes(mongo_db)
+        application.state.mongo_client = client
+        content_db = mongo_db
+    else:
+        content_client, content_db = open_content_db(None)
+        ensure_content_indexes(content_db)
+        application.state.mongo_client = content_client
     application.state.content_db = content_db
     application.state.preferences = PreferenceRepository(content_db)
     application.state.plans = PlanRepository(content_db)
