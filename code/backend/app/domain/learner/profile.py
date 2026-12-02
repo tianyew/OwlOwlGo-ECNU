@@ -69,7 +69,7 @@ def latest_by_source(records: list[dict]) -> dict:
     }
 
 
-def latest_wrong(submissions: dict, quizzes: dict) -> dict:
+def latest_wrong(submissions: dict, quizzes: dict, *, targeted: bool = False) -> dict:
     units = {
         (quiz["topic"], question["source_question_id"]): quiz_id.removeprefix("unit-")
         for quiz_id, quiz in quizzes.items() if quiz["kind"] == "unit"
@@ -78,21 +78,45 @@ def latest_wrong(submissions: dict, quizzes: dict) -> dict:
     latest = latest_by_source(formal_records(submissions))
     wrong = sorted(source for source, (_, item) in latest.items() if not item["is_correct"])
     wrong.sort(key=lambda source: latest[source][0].get("created_at") or "", reverse=True)
+    cells = {}
+    if targeted:
+        for _, item in latest.values():
+            key = (item["dimension"], item["bloom"])
+            cells.setdefault(key, []).append(item)
+        cells = {key: statistics(items) for key, items in cells.items() if len(items) >= 2}
+
+        def priority(source):
+            item = latest[source][1]
+            cell = cells.get((item["dimension"], item["bloom"]))
+            return cell["latest_score"] if cell else 101
+
+        wrong.sort(key=priority)
     items = []
     for source in wrong[:10]:
         result, item = latest[source]
+        cell = cells.get((item["dimension"], item["bloom"]))
+        reason = "最近一次正式作答仍答错。"
+        if cell:
+            dimension = DIMENSIONS[item["dimension"]]
+            bloom = BLOOM[item["bloom"]]
+            reason = (
+                f"优先巩固「{dimension} × {bloom}」："
+                f"该格最近答对 {cell['latest_correct']} / {cell['evidence_count']} 道不同题。"
+            )
+        elif targeted:
+            reason = "该能力格的独立题目较少，按最近一次答错推荐。"
         items.append({
             **item,
             "submission_id": result["submission_id"],
             "quiz_id": result["quiz_id"],
             "topic_id": result["topic"],
             "unit_id": units.get((result["topic"], source)),
-            "reason": "最近一次正式作答仍答错。",
+            "reason": reason,
             "last_submitted_at": result.get("created_at"),
             "practice_available": False,
         })
     return {
-        "policy_version": "latest-wrong-v1",
+        "policy_version": "profile-review-v1" if targeted else "latest-wrong-v1",
         "generated_at": datetime.now(UTC).isoformat(),
         "items": items,
     }

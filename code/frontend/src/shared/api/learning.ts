@@ -86,5 +86,5 @@ export const learningApi = {
   profile: () => request<LearnerProfile>('profile'),
   report: (id: string) => request<StageReport>(`submissions/${encodeURIComponent(id)}`),
   posttestHistory: () => request<Pick<QuizResult, 'submission_id' | 'topic' | 'score' | 'created_at'>[]>('posttest-history'),
-  review: () => request<{ items: ReviewItem[] }>('review-queue'),
+  review: (targeted = false) => request<{ items: ReviewItem[] }>(`review-queue?targeted=${targeted}`),
 };

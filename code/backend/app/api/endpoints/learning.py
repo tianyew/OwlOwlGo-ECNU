@@ -144,9 +144,9 @@ def read_submission(submission_id: str, request: Request, user: User):
 
 
 @router.get("/review-queue")
-def read_review_queue(request: Request, user: User):
+def read_review_queue(request: Request, user: User, targeted: bool = False):
     record = request.app.state.learning.get(user.id)
-    return latest_wrong(record["submissions"], QUIZZES)
+    return latest_wrong(record["submissions"], QUIZZES, targeted=targeted)
 
 
 @router.get("/profile")

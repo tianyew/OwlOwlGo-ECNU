@@ -8,11 +8,17 @@ const items = ref<ReviewItem[]>([]);
 const selected = ref<ReviewItem>();
 const loading = ref(true);
 const error = ref('');
+const targeted = ref(true);
+function selectMode(next: boolean) {
+  if (targeted.value === next) return;
+  targeted.value = next;
+  void load();
+}
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    items.value = (await learningApi.review()).items;
+    items.value = (await learningApi.review(targeted.value)).items;
     selected.value = items.value[0];
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '错题加载失败。';
@@ -27,7 +33,12 @@ onMounted(load);
   <section class="journey-panel">
     <button class="text-button" @click="emit('back')">← 返回学习记录</button>
     <h1>错题复习</h1>
-    <p>最多展示 10 道最近一次正式作答仍答错的题。</p>
+    <div class="question-actions" role="group" aria-label="复习排序">
+      <button class="secondary" :disabled="loading" :aria-pressed="targeted" @click="selectMode(true)">针对性复习</button>
+      <button class="secondary" :disabled="loading" :aria-pressed="!targeted" @click="selectMode(false)">全部错题</button>
+    </div>
+    <p v-if="targeted">优先展示画像中近期正确率较低的能力与布鲁姆层级组合，最多 10 道。</p>
+    <p v-else>按最近答错时间排序，最多展示 10 道。</p>
     <p v-if="loading" role="status">正在加载错题…</p>
     <div v-else-if="error" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></div>
     <p v-else-if="!items.length">目前没有符合规则的待复习错题。</p>

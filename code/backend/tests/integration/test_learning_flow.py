@@ -118,8 +118,12 @@ def test_old_posttest_report_and_latest_wrong_queue(flow):
     assert len(queue) == 10
     assert {item["submission_id"] for item in queue} == {first["submission_id"]}
     assert any(item["unit_id"] == "travel-0" for item in queue)
+    targeted = client.get(f"{prefix}/review-queue?targeted=true").json()
+    assert targeted["policy_version"] == "profile-review-v1"
+    assert "优先巩固" in targeted["items"][0]["reason"]
     second = submit_quiz(client, quiz_id)["result"]
     assert client.get(f"{prefix}/review-queue").json()["items"] == []
+    assert client.get(f"{prefix}/review-queue?targeted=true").json()["items"] == []
     report = client.get(path).json()
     assert report["result"]["score"] == 0
     assert report["profile"]["latest_score"] == 100
