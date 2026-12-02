@@ -32,6 +32,7 @@ from app.integrations.embedding.client import CompatibleEmbedder
 from app.integrations.llm.deepseek import DeepSeekClient
 from app.services.agents.assessment import AssessmentAgent
 from app.services.agents.dispatcher import AgentDispatcher
+from app.services.agents.pretest import WritingFeedbackAgent
 from app.services.retrieval import IngestionService, RetrievalService
 
 logger = logging.getLogger(__name__)
@@ -95,9 +96,9 @@ def create_app(data_path: Path | None = None, settings: Settings | None = None) 
         settings.owl_learning_file
         or (data_path or settings.owl_account_file).with_name("learning.json")
     )
-    application.state.agents = AgentDispatcher(
-        [AssessmentAgent(DeepSeekClient(settings))]
-    )
+    model = DeepSeekClient(settings)
+    application.state.agents = AgentDispatcher([AssessmentAgent(model)])
+    application.state.writing_feedback = WritingFeedbackAgent(model)
     application.include_router(router)
 
     @application.exception_handler(SQLAlchemyError)

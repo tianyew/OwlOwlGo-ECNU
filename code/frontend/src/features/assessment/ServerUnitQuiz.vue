@@ -22,7 +22,8 @@ let submissionId = '';
 let disposed = false;
 const paginated = computed(() => quiz.value?.kind !== 'unit');
 const visible = computed(() => quiz.value?.questions.map((question, index) => ({ question, index })).filter(item => !paginated.value || item.index === page.value) ?? []);
-const ready = computed(() => Boolean(quiz.value?.questions.every(q => Number.isInteger(answers.value[q.id]))));
+const ready = computed(() => Boolean(quiz.value?.questions.length
+  && quiz.value.questions.every(q => Number.isInteger(answers.value[q.id]))));
 const answered = computed(() => Object.keys(answers.value).length);
 const companionQuestion = computed(() => quiz.value?.questions.find(q => q.id === focusedQuestion.value) ?? quiz.value?.questions[page.value]);
 watch([companionQuestion, () => Boolean(result.value)], () => {
@@ -96,7 +97,7 @@ onBeforeUnmount(() => { disposed = true; });
       <progress :value="answered" :max="quiz.questions.length" aria-label="测验作答进度"></progress>
       <nav v-if="paginated" class="question-map" aria-label="快速跳转题目"><button v-for="(question, index) in quiz.questions" :key="question.id" :aria-label="`第 ${index + 1} 题，${Number.isInteger(answers[question.id]) ? '已作答' : '未作答'}`" :aria-current="page === index ? 'step' : undefined" :class="{ answered: Number.isInteger(answers[question.id]) }" :disabled="submitting" @click="turn(index)">{{ index + 1 }}<span v-if="Number.isInteger(answers[question.id])" class="answer-dot" aria-hidden="true"></span></button></nav>
       <fieldset v-for="{ question, index } in visible" :key="question.id" class="practice-question" :disabled="Boolean(result) || submitting || !signedIn" @focusin="focusedQuestion = question.id">
-        <legend>{{ index + 1 }}. {{ question.prompt }}</legend><p v-if="question.example" class="question-example">{{ question.example }}</p><p v-if="question.subtitle" class="muted" lang="en">{{ question.subtitle }}</p>
+        <legend>{{ index + 1 }}. {{ question.prompt }}</legend><p v-if="question.example" class="question-example" style="white-space: pre-wrap">{{ question.example }}</p><p v-if="question.subtitle" class="muted" lang="en">{{ question.subtitle }}</p>
         <label v-for="(option, choice) in question.options" :key="choice" class="practice-option" :class="{
           chosen: answers[question.id] === choice,
           correct: result?.items[index].correct_index === choice,

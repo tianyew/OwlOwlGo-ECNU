@@ -1,14 +1,18 @@
 """Single versioned source for lessons, assessments and objective scoring."""
 
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
+
+from app.domain.content.posttest_bank import form_id, load_forms
 
 ROOT = Path(__file__).resolve().parent
 CATALOG = json.loads((ROOT / "curriculum.json").read_text(encoding="utf-8"))
 ASSESSMENT = json.loads((ROOT.parent / "learner/assessment_items.json").read_text("utf-8"))
 CONTENT_VERSION = CATALOG["content_version"]
 SCORING_VERSION = "objective-v2"
+DEMO_POSTTEST_PASS_SCORE = 60
 TOPIC_IDS = tuple(topic["id"] for topic in CATALOG["topics"])
 QUIZZES = {
     "assessment": {
@@ -50,6 +54,16 @@ for topic in CATALOG["topics"]:
     }
 
 
+POSTTEST_IDS = {topic: f"post-{topic}" for topic in TOPIC_IDS}
+if bank_path := os.getenv("OWL_LOCAL_POSTTEST_BANK"):
+    for topic, questions in load_forms(Path(bank_path), TOPIC_IDS).items():
+        if len(questions) < 10:
+            questions = []
+        quiz_id = form_id(topic, questions)
+        QUIZZES[quiz_id] = {**QUIZZES[POSTTEST_IDS[topic]], "id": quiz_id, "questions": questions}
+        POSTTEST_IDS[topic] = quiz_id
+
+
 def get_quiz(quiz_id: str) -> dict:
     if quiz_id not in QUIZZES:
         raise KeyError("测验不存在。")
@@ -60,7 +74,7 @@ def public_catalog() -> dict:
     topics = deepcopy(CATALOG["topics"])
     for topic in topics:
         topic.pop("posttest")
-        topic["posttest_id"] = f"post-{topic['id']}"
+        topic["posttest_id"] = POSTTEST_IDS[topic["id"]]
         topic["schedule"] = (
             "建议分 5 次学习，每次 20–25 分钟：认读词句 → 情境对话 → 迁移练习 → 单元小测。"
             "次日复习错题，完成方向学习后进行后测。"
@@ -94,6 +108,8 @@ def validate_answers(quiz_id: str, answers: dict[str, int], *, complete: bool = 
 def grade(quiz_id: str, answers: dict[str, int]) -> dict:
     validate_answers(quiz_id, answers)
     quiz = get_quiz(quiz_id)
+    if not quiz["questions"]:
+        raise ValueError("当前测验没有可用题目。")
     items = [
         {
             **{key: deepcopy(value) for key, value in q.items() if key not in {"id", "answer"}},
@@ -120,6 +136,6 @@ def grade(quiz_id: str, answers: dict[str, int]) -> dict:
         if quiz["kind"] == "assessment"
         else correct == len(items)
         if quiz["kind"] == "unit"
-        else score >= 60,
+        else score >= DEMO_POSTTEST_PASS_SCORE,
         "items": items,
     }

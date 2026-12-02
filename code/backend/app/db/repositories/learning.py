@@ -3,10 +3,13 @@
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from app.db.json_store import JsonFileStore
 from app.domain.content.catalog import CONTENT_VERSION, TOPIC_IDS, get_quiz, grade, validate_answers
 from app.domain.learner.evidence import fingerprint
+from app.domain.learner.pretest import grade as grade_pretest
+from app.domain.learner.pretest import new_blueprint, public_attempt, public_report, validate_draft
 from app.domain.learner.profile import build_profile
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
 from app.schemas.learning import LearningState
@@ -27,6 +30,15 @@ def latest_results(record):
             continue
         results[result["quiz_id"]] = result
     return results
+
+
+def current_pretest(record):
+    return record.get("pretests", {}).get(record.get("pretest_id"))
+
+
+def pretest_result(record):
+    attempt = current_pretest(record)
+    return attempt["result"] if attempt else None
 
 
 def analysis_source(record):
@@ -128,7 +140,8 @@ class JsonLearningRepository(JsonFileStore):
             }
         else:
             state["quiz"] = LearningState().quiz.model_dump()
-            state.update(stage="assessment", topic=None, onboarding_complete=False)
+            if not pretest_result(record):
+                state.update(stage="assessment", topic=None, onboarding_complete=False)
             record["analysis"] = None
         for result in results.values():
             attempt = {
@@ -211,10 +224,11 @@ class JsonLearningRepository(JsonFileStore):
                 raise ProgressConflict
             state = record["state"]
             active = latest_results(record)
+            diagnosed = "assessment" in active or pretest_result(record) is not None
             if result["kind"] == "assessment":
-                if "assessment" in active:
+                if diagnosed or current_pretest(record):
                     raise ValueError("本次前测已经提交，请使用重新测评入口开始新一轮。")
-            elif "assessment" not in active or state["topic"] != result["topic"]:
+            elif not diagnosed or state["topic"] != result["topic"]:
                 raise ValueError("请先完成前测并确认当前测验对应的学习方向。")
             result.update(
                 submission_id=submission_id,
@@ -244,6 +258,9 @@ class JsonLearningRepository(JsonFileStore):
             if record["revision"] != revision:
                 raise ProgressConflict
             record["assessment_epoch"] += 1
+            attempt_id = record.pop("pretest_id", None)
+            if attempt_id and record["pretests"][attempt_id]["result"] is None:
+                del record["pretests"][attempt_id]
             record["state"]["drafts"].pop("assessment", None)
             record["analysis"] = None
             self.normalize(record)
@@ -260,21 +277,148 @@ class JsonLearningRepository(JsonFileStore):
     def without_unit_history(record):
         results = latest_results(record)
         completed = record["state"]["completed"]
+        attempt = current_pretest(record)
+        summary = None
+        if attempt:
+            result = attempt["result"]
+            summary = {
+                "id": attempt["id"],
+                "answered": len(attempt["answers"]),
+                "total": len(attempt["blueprint"]["questions"]),
+                "completed": result is not None,
+                "reading_level": result["reading"]["level"] if result else None,
+            }
         return deepcopy(
             {
                 **{key: record[key] for key in ("revision", "state", "updated_at", "analysis")},
                 "results": results,
+                "pretest": summary,
                 "profile": build_profile(record["submissions"]),
                 "topic_completion": {
                     topic: len(completed.get(topic, [])) == 5
                     and any(
-                        result["quiz_id"] == f"post-{topic}" and result["passed"]
+                        result["kind"] == "posttest"
+                        and result["topic"] == topic
+                        and result["passed"]
                         for result in record["submissions"].values()
                     )
                     for topic in TOPIC_IDS
                 },
             }
         )
+
+    def start_pretest(self, user_id):
+        with self.lock:
+            data = self._read()
+            record = data["progress"].get(user_id, self.empty())
+            attempt = current_pretest(record)
+            if attempt:
+                return public_attempt(attempt)
+            if "assessment" in latest_results(record):
+                raise UnitSubmissionConflict("请从已完成的前测报告开始重新测评。")
+            attempt = {
+                "id": str(uuid4()),
+                "blueprint": new_blueprint(),
+                "revision": 0,
+                "current": 0,
+                "answers": {},
+                "result": None,
+            }
+            record.setdefault("pretests", {})[attempt["id"]] = attempt
+            record["pretest_id"] = attempt["id"]
+            data["progress"][user_id] = record
+            self._write(data)
+            return public_attempt(attempt)
+
+    @staticmethod
+    def require_pretest(record, attempt_id):
+        attempt = current_pretest(record)
+        if attempt is None or attempt["id"] != attempt_id:
+            raise KeyError("当前前测试卷不存在。")
+        return attempt
+
+    def save_pretest(self, user_id, attempt_id, revision, current, answers):
+        with self.lock:
+            data = self._read()
+            record = data["progress"].get(user_id, self.empty())
+            attempt = self.require_pretest(record, attempt_id)
+            if attempt["result"] is not None:
+                raise UnitSubmissionConflict("试卷已提交，请查看诊断报告。")
+            validate_draft(attempt["blueprint"]["questions"], current, answers)
+            if attempt["current"] == current and attempt["answers"] == answers:
+                if revision in (attempt["revision"], attempt["revision"] - 1):
+                    return public_attempt(attempt)
+            if attempt["revision"] != revision:
+                raise ProgressConflict("另一页面更新了答题草稿，请重新加载。")
+            attempt.update(current=current, answers=answers, revision=revision + 1)
+            self._write(data)
+            return public_attempt(attempt)
+
+    def submit_pretest(self, user_id, attempt_id, revision):
+        with self.lock:
+            data = self._read()
+            record = data["progress"].get(user_id, self.empty())
+            attempt = self.require_pretest(record, attempt_id)
+            if attempt["revision"] != revision:
+                raise ProgressConflict("答题进度已变化，请重新加载并检查作答。")
+            if attempt["result"] is None:
+                questions = attempt["blueprint"]["questions"]
+                if len(attempt["answers"]) != len(questions):
+                    raise ValueError("请作答或明确跳过每道题，再提交。")
+                result = grade_pretest(attempt["blueprint"], attempt["answers"])
+                now = datetime.now(UTC).isoformat()
+                result.update(id=attempt_id, created_at=now)
+                attempt["result"] = result
+                record["revision"] += 1
+                record["updated_at"] = now
+                self.normalize(record)
+                self._write(data)
+            return {
+                "attempt": public_attempt(attempt),
+                "progress": self.without_unit_history(record),
+            }
+
+    def pretest_history(self, user_id):
+        record = self.get(user_id)
+        entries = [
+            {key: result[key] for key in ("id", "created_at", "version", "scope")}
+            for attempt in record.get("pretests", {}).values()
+            if (result := attempt["result"])
+        ]
+        entries.extend(
+            {
+                "id": result["submission_id"],
+                "created_at": result["created_at"],
+                "version": "phonetics-original",
+                "scope": "拼音与声调文字辨识",
+            }
+            for result in record["submissions"].values()
+            if result["kind"] == "assessment"
+        )
+        return sorted(entries, key=lambda item: item["created_at"] or "", reverse=True)
+
+    def get_pretest_report(self, user_id, attempt_id):
+        record = self.get(user_id)
+        attempt = record.get("pretests", {}).get(attempt_id)
+        if attempt and attempt["result"] is not None:
+            return {"result": public_report(attempt["result"]), "legacy": None}
+        legacy = record["submissions"].get(attempt_id)
+        if legacy and legacy["kind"] == "assessment":
+            return {"result": None, "legacy": legacy}
+        raise KeyError("前测报告不存在。")
+
+    def save_pretest_feedback(self, user_id, attempt_id, feedback):
+        with self.lock:
+            data = self._read()
+            record = data["progress"].get(user_id, {})
+            attempt = current_pretest(record)
+            if not attempt or attempt["id"] != attempt_id or attempt["result"] is None:
+                raise ProgressConflict("这份测评已经归档，请从历次前测查看。")
+            result = attempt["result"]
+            if result["feedback"] is None:
+                result["feedback"] = feedback
+                self._write(data)
+            return result
 
     def save_analysis(self, user_id, source, analysis):
         with self.lock:

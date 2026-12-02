@@ -56,7 +56,7 @@ it('keeps guest navigation read-only while exposing the course overview', async 
   await click(nav, '学习方向');
   expect(host.querySelectorAll('.topic-card')).toHaveLength(4);
   await click(nav, '我的学习');
-  expect(host.querySelector('.phonetics-demo')).not.toBeNull();
+  expect(host.textContent).toContain('登录后可以参加前测');
   expect(learningApi.save).not.toHaveBeenCalled();
   expect(learningApi.submit).not.toHaveBeenCalled();
 });

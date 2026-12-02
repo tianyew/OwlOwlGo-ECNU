@@ -20,6 +20,17 @@ OwlOwlGo 后端使用 FastAPI、Pydantic；账号已支持 PyMongo 与 MongoDB �
 账号与学习仓储互不继承。分析证据和指纹位于 `domain/learner/evidence.py`。
 实际调用关系、现存边界和后续调整顺序见[当前代码架构](../../docs/software/code-architecture.md)。
 
+## 本地阅读题库后测
+
+在启动后端的 PowerShell 中设置增强版题库的实际路径：
+
+```powershell
+$env:OWL_LOCAL_POSTTEST_BANK = 'C:\path\成人二语汉语学习抽样题库_700篇_增强版.json'
+.\.venv\Scripts\python.exe -X utf8 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+后测按方向选取 10 道格式可解析的单选题，每篇材料最多一题。题量不足时，该方向会提示没有可用试卷。题目按内容标识生成固定试卷，可恢复同版草稿。请在有未交卷草稿时保留同一份题库配置。已有提交的报告继续从原结果快照读取。未设置此变量时使用内置演示题。该入口用于本地验收，原始题库放在仓库外。
+
 ## 日志
 
 启动后端后，应用日志同时输出到控制台和 `code/backend/logs/app.log`，目录自动创建。
