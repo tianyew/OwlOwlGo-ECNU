@@ -14,7 +14,7 @@ from app.db.repositories.knowledge import (
     PostgresKnowledgeRepository,
     initialize_knowledge_schema,
 )
-from app.db.session import database_engine, initialize_schema
+from app.db.session import database_engine
 from app.integrations.embedding.client import EmbeddingUnavailable
 from app.main import create_app
 from app.schemas.retrieval import KnowledgeDocument, RetrievalQuery
@@ -117,11 +117,12 @@ def test_atomic_failure_and_embedding_version_isolation(rag_db):
 
 
 def test_enabled_app_returns_persisted_sources(rag_db, tmp_path):
-    initialize_schema(rag_db)
     IngestionService(PostgresKnowledgeRepository(rag_db), FakeEmbedder()).ingest(doc())
     settings = Settings(
         _env_file=None, database_url=rag_db.url.render_as_string(hide_password=False),
-        rag_enabled=True, owl_learning_file=tmp_path / "learning.json",
+        rag_enabled=True, owl_account_backend="json",
+        owl_account_file=tmp_path / "accounts.json",
+        owl_learning_file=tmp_path / "learning.json",
         owl_log_file=tmp_path / "app.log",
     )
     app = create_app(settings=settings)
@@ -135,6 +136,62 @@ def test_enabled_app_returns_persisted_sources(rag_db, tmp_path):
         assert hit["source"] == "team"
         assert hit["content_version"] == 1
         assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_mongo_accounts_can_use_existing_postgres_rag(rag_db, mongo_database):
+    db, settings = mongo_database
+    # RAG must not require the old PostgreSQL account schema to be initialized.
+    IngestionService(PostgresKnowledgeRepository(rag_db), FakeEmbedder()).ingest(doc())
+    settings = Settings(_env_file=None, **{
+        **settings.model_dump(), "rag_enabled": True,
+        "database_url": rag_db.url.render_as_string(hide_password=False),
+    })
+    app = create_app(settings=settings)
+    app.state.retrieval.embedder = FakeEmbedder()
+    with TestClient(app) as client:
+        login(client)
+        assert db.users.count_documents({}) == 1
+        response = client.post("/api/v1/knowledge/search", json={"query": "声调"})
+        assert response.status_code == 200
+        assert response.json()["hits"][0]["document_id"] == "tone"
+
+
+def test_legacy_account_import_is_read_only_and_preserves_login(rag_db, mongo_database):
+    from datetime import UTC, datetime
+
+    from app.core.security import hash_password
+    from app.db.mongo_manage import import_postgres
+
+    db, settings = mongo_database
+    user = {"id": str(uuid4()), "username": "legacy", "display_name": "旧账号",
+            "password_hash": hash_password("legacy-password"), "created_at": datetime.now(UTC)}
+    # Historical source fixture only; the application no longer defines/creates these tables.
+    with rag_db.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE auth_users (id uuid PRIMARY KEY, username text UNIQUE, "
+            "display_name text, password_hash text, created_at timestamptz)"
+        ))
+        connection.execute(text(
+            "INSERT INTO auth_users VALUES "
+            "(:id, :username, :display_name, :password_hash, :created_at)"
+        ), user)
+    assert import_postgres(db, rag_db, dry_run=True) == (1, 0)
+    assert db.users.count_documents({}) == 0
+    assert import_postgres(db, rag_db) == (1, 0)
+    assert import_postgres(db, rag_db) == (0, 1)
+    assert db.users.find_one({"_id": user["id"]})["password_hash"] == user["password_hash"]
+    with rag_db.connect() as connection:
+        saved = connection.execute(text(
+            "SELECT id::text AS id, username, display_name, password_hash, created_at "
+            "FROM auth_users"
+        )).mappings().one()
+        assert dict(saved) == user
+    with TestClient(create_app(settings=settings)) as client:
+        response = client.post("/api/v1/auth/login", json={
+            "username": "legacy", "password": "legacy-password",
+        })
+        assert response.status_code == 200
+        assert response.json()["id"] == user["id"]
 
 
 def test_authenticated_http_contract(tmp_path):
@@ -218,10 +275,11 @@ def test_ingestion_access_disabled_service_and_sanitized_errors(tmp_path):
 def test_http_ingest_search_update_and_failure_preserves_previous_version(rag_db, tmp_path):
     from uuid import UUID
 
-    initialize_schema(rag_db)
     settings = Settings(
         _env_file=None, database_url=rag_db.url.render_as_string(hide_password=False),
-        rag_enabled=True, owl_learning_file=tmp_path / "learning.json",
+        rag_enabled=True, owl_account_backend="json",
+        owl_account_file=tmp_path / "accounts.json",
+        owl_learning_file=tmp_path / "learning.json",
         owl_log_file=tmp_path / "app.log",
     )
     app = create_app(settings=settings)

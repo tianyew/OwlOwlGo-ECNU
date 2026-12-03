@@ -240,3 +240,51 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
   .question-map button { width: 38px; height: 38px; }
   .posttest-entry { padding: 24px; }
 }
+
+/* Reading and writing pretest uses the existing assessment surfaces. */
+.pretest-panel > h1 { margin-bottom: 20px; }
+.pretest-progress { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; }
+.pretest-progress span:first-child { color: var(--accent); font-weight: 750; }
+.pretest-progress [role=status] { color: var(--muted); font-size: 13px; }
+.pretest-panel progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.pretest-question-map { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 24px; }
+.pretest-question-map .secondary { padding: 0 4px; width: 42px; min-height: 42px; }
+.pretest-question-map button.answered { background: var(--accent-soft); }
+.pretest-question-map button[aria-current] { border-color: var(--accent); }
+.pretest-question { border: 0; margin: 0; padding: 0; min-width: 0; }
+.pretest-question h2, .reading-writing-report h2 { font-size: 20px; }
+.pretest-prompt { margin-bottom: 16px; }
+.pretest-prompt > :is(h2, p) { margin-bottom: 0; }
+.pretest-prompt .pretest-prompt-en { margin-top: 5px; color: var(--muted); font-size: 15px; }
+.pretest-material {
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  padding: 15px 18px;
+  border-radius: 12px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+.pretest-options { display: grid; gap: 8px; }
+.pretest-options .practice-option { display: flex; align-items: center; gap: 10px; }
+.pretest-question :is(input[type=text], textarea) {
+  display: block;
+  width: 100%;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  font: inherit;
+  resize: vertical;
+}
+.pretest-question textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.pretest-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.pretest-summary article, .pretest-feedback { border: 2px solid var(--line); border-radius: 16px; padding: 18px; }
+.pretest-summary small { color: var(--muted); }
+.pretest-feedback { margin: 20px 0; }
+.pretest-response { overflow-wrap: anywhere; white-space: pre-wrap; }
+.pretest-history { display: grid; gap: 12px; padding: 0; list-style: none; }
+.pretest-history .secondary { width: 100%; justify-content: start; text-align: left; }
+@media (max-width: 640px) {
+  .pretest-summary { grid-template-columns: minmax(0, 1fr); }
+}

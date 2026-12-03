@@ -10,8 +10,15 @@ class DuplicateUsername(Exception):
     pass
 
 
+class AccountStorageUnavailable(Exception):
+    pass
+
+
 class AccountRepository(Protocol):
     def create_user(self, user: dict) -> None: ...
+    def create_user_with_session(
+        self, user: dict, session: dict, now: int, replace: str | None = None,
+    ) -> None: ...
     def find_user(self, username: str) -> dict | None: ...
     def save_session(self, session: dict, now: int, replace: str | None = None) -> None: ...
     def session_user(self, token_hash: str, now: int) -> dict | None: ...
@@ -47,6 +54,20 @@ class JsonAccountRepository(JsonFileStore):
     def find_user(self, username: str) -> dict | None:
         with self.lock:
             return next((u for u in self._read()["users"] if u["username"] == username), None)
+
+    def create_user_with_session(
+        self, user: dict, session: dict, now: int, replace: str | None = None,
+    ) -> None:
+        with self.lock:
+            data = self._read()
+            if any(item["username"] == user["username"] for item in data["users"]):
+                raise DuplicateUsername
+            data["users"].append(user)
+            data["sessions"] = [
+                s for s in data["sessions"] if s["expires_at"] > now and s["_id"] != replace
+            ]
+            data["sessions"].append(session)
+            self._write(data)
 
     def save_session(self, session: dict, now: int, replace: str | None = None) -> None:
         with self.lock:

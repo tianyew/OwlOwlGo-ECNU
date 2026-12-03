@@ -171,6 +171,26 @@ summary small { color: var(--muted); font-size: 11px; margin-left: auto; white-s
 .topic-card { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px; background: white; border: 1.5px solid transparent; border-radius: 24px; padding: 28px; cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
 .topic-card:hover { transform: translateY(-2px); box-shadow: 0 8px 28px #00000005; }
 .topic-card.selected { border-color: var(--accent); background: var(--accent-soft); }
+.topic-card.current:not(.selected) { border-style: dashed; border-color: var(--accent-line); }
+.preference-form { display: grid; gap: 14px; margin: 8px 0 24px; padding: 20px; background: white; border: 1px solid var(--line); border-radius: 18px; }
+.preference-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 650; }
+.preference-form input, .preference-form select { min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--surface-subtle); }
+.plan-days { padding-left: 20px; line-height: 1.9; }
+.plan-days button { display: inline; margin-right: 8px; }
+.plan-explanation { padding: 16px 20px; border-radius: 16px; background: var(--accent-soft); margin: 16px 0; }
+.plan-diff { padding-left: 20px; color: var(--muted); }
+.import-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+.import-summary div { background: white; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.import-summary dt { font-size: 12px; color: var(--muted); }
+.import-summary dd { margin: 6px 0 0; font-size: 20px; font-weight: 700; }
+.import-issues { padding-left: 20px; color: var(--danger); }
+.question-bank label { display: grid; gap: 8px; margin: 12px 0; font-size: 13px; font-weight: 650; }
+.bank-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 20px; }
+.bank-tabs button { border: 1px solid var(--line); background: white; border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+.bank-tabs button.active { background: var(--accent); color: white; border-color: var(--accent); }
+.bank-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0 24px; }
+.bank-table th, .bank-table td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; }
+.question-bank .question-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .topic-card input { position: absolute; right: 28px; top: 30px; }
 .topic-card strong { font-size: 22px; font-weight: 550; grid-column: 1; padding-right: 28px; letter-spacing: -.03em; }
 .topic-card > span { font-size: 11px; color: var(--muted); grid-column: 1; letter-spacing: .03em; }

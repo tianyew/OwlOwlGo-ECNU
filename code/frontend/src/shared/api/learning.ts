@@ -1,4 +1,5 @@
 import { AuthError, notifyAuthExpired } from './auth';
+import type { PretestSummary } from './pretest';
 export interface QuizState {
   stage: 'intro' | 'quiz' | 'result'; current: number; selected: number | null;
   submitted: boolean; answers: number[];
@@ -40,6 +41,7 @@ export interface QuizResult {
 }
 export interface SavedProgress {
   revision: number; state: LearningState; updated_at: string | null; analysis: Analysis | null;
+  pretest?: PretestSummary | null;
   results: Record<string, QuizResult>; profile: LearnerProfile; topic_completion: Record<string, boolean>;
 }
 export interface StageReport {

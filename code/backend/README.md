@@ -1,8 +1,8 @@
 # Backend
 
-OwlOwlGo 后端目标使用 FastAPI、Pydantic、PyMongo和MongoDB副本集。**MongoDB迁移尚未实施**：当前账号和RAG仍为旧数据库适配，学习进度仍是JSON。配置、依赖与应用接线需按[MongoDB接入计划](../../docs/software/mongodb-integration-plan.md)实现，不能仅修改连接串。
+OwlOwlGo 后端使用 FastAPI、Pydantic；账号已支持 PyMongo 与 MongoDB 副本集。注册、会话替换与多键限流使用事务。RAG 仍使用 PostgreSQL/pgvector，学习进度仍为 JSON，整体数据库迁移尚未完成。PostgreSQL账号仓储与建表工具已删除，JSON账号适配保留作测试与导入兼容；旧PostgreSQL账号仅支持只读导入。
 
-注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。目标账号契约见[账号说明](../../docs/software/accounts.md)；当前启动、导入和测试参数见[迁移前说明](../../docs/software/current-storage-runtime.md)。默认pytest不能证明MongoDB已接入。
+注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。MongoDB 启动、配置、导入和测试入口见[账号说明](../../docs/software/accounts.md)；RAG操作见[PostgreSQL RAG说明](../../docs/software/current-storage-runtime.md)。真实 MongoDB 测试需指定 `OWL_TEST_MONGODB_URI`，使用 `pytest --mongo` 可强制要求测试环境。
 
 采用分层结构：
 
@@ -19,6 +19,17 @@ OwlOwlGo 后端目标使用 FastAPI、Pydantic、PyMongo和MongoDB副本集。**
 路由由 `api/router.py` 聚合。JSON 仓储共用 `db/json_store.py` 的锁和原子写入，
 账号与学习仓储互不继承。分析证据和指纹位于 `domain/learner/evidence.py`。
 实际调用关系、现存边界和后续调整顺序见[当前代码架构](../../docs/software/code-architecture.md)。
+
+## 本地阅读题库后测
+
+在启动后端的 PowerShell 中设置增强版题库的实际路径：
+
+```powershell
+$env:OWL_LOCAL_POSTTEST_BANK = 'C:\path\成人二语汉语学习抽样题库_700篇_增强版.json'
+.\.venv\Scripts\python.exe -X utf8 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+后测按方向选取 10 道格式可解析的单选题，每篇材料最多一题。题量不足时，该方向会提示没有可用试卷。题目按内容标识生成固定试卷，可恢复同版草稿。请在有未交卷草稿时保留同一份题库配置。已有提交的报告继续从原结果快照读取。未设置此变量时使用内置演示题。该入口用于本地验收，原始题库放在仓库外。
 
 ## 日志
 

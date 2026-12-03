@@ -1,5 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { AuthError } from '../../shared/api/auth';
+import type { PretestSummary } from '../../shared/api/pretest';
 import { curriculumApi, type Topic } from '../../shared/api/curriculum';
 import {
   learningApi, emptyState, type LearningState, type SavedProgress, type QuizSubmission,
@@ -16,6 +17,8 @@ export function useLearningProgress(getUserId: () => string | undefined) {
   const analysis = ref<Analysis | null>(null);
   const restoredKey = ref(0);
   const assessment = computed(() => results.value.assessment);
+  const pretest = ref<PretestSummary | null>(null);
+  const assessmentDone = computed(() => Boolean(assessment.value || pretest.value?.completed));
   const loading = ref(true);
   const loadError = ref('');
   const saving = ref(false);
@@ -35,19 +38,20 @@ export function useLearningProgress(getUserId: () => string | undefined) {
   let lastAnalysis = '';
   function snapshot(): LearningState { return JSON.parse(JSON.stringify(state.value)); }
   async function apply(saved: SavedProgress, preserveLocal = false) {
-    if (disposed) return;
+    if (disposed || saved.revision < revision.value) return;
     applying = true;
     const local = snapshot();
     const sameAssessment = results.value.assessment?.submission_id === saved.results.assessment?.submission_id;
     state.value = { ...emptyState(), ...saved.state };
     if (preserveLocal) {
       state.value.drafts = local.drafts;
-      if (saved.state.quiz.stage === 'result') {
+      if (saved.state.quiz.stage === 'result' || saved.pretest?.completed) {
         state.value.stage = local.stage; state.value.topic = local.topic;
         state.value.onboarding_complete = local.onboarding_complete;
       }
     }
     revision.value = saved.revision; results.value = saved.results;
+    pretest.value = saved.pretest ?? null;
     profile.value = saved.profile; topicCompletion.value = saved.topic_completion;
     analysis.value = saved.analysis ?? (sameAssessment ? analysis.value : null);
     await nextTick(); applying = false;
@@ -140,9 +144,14 @@ export function useLearningProgress(getUserId: () => string | undefined) {
   onMounted(() => { void restore(); window.addEventListener('beforeunload', beforeUnload); });
   onBeforeUnmount(() => { disposed = true; window.removeEventListener('beforeunload', beforeUnload); });
   return {
-    state, choices, results, profile, topicCompletion, analysis, assessment,
+    state, choices, results, profile, topicCompletion, analysis, assessment, pretest, assessmentDone,
+    acceptPretest: apply,
+    syncPretestProgress: async (saved: SavedProgress) => {
+      if (saved.revision > revision.value) await apply(saved, Boolean(pending));
+    },
+    updatePretest: (value: PretestSummary | null) => { pretest.value = value; },
     loading, loadError, saving, grading, dirty, saveFailed, conflict, saveMessage,
-    analyzing, analysisError, blocked, busy, restoredKey,
-    restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis,
+    analyzing, analysisError, blocked, busy, restoredKey, revision,
+    restore, flushSave, submitQuiz, updateDraft, resetAssessment, runAnalysis, apply,
   };
 }

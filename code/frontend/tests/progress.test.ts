@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp, type App } from 'vue';
 import LearningJourney from '../src/features/assessment/LearningJourney.vue';
 import RootApp from '../src/App.vue';
+import { pretestApi } from '../src/shared/api/pretest';
 import { authApi, AuthError } from '../src/shared/api/auth';
 import { learningApi, type Analysis, type SavedProgress } from '../src/shared/api/learning';
 import { installLearning, withAssessment, settle, click, answerQuiz } from './learning-fixtures';
@@ -16,7 +17,14 @@ async function mount(open = true) {
   if (open) await click(host, store.saved.state.onboarding_complete ? '继续学习' : '学习设置');
 }
 function unmount() { app.unmount(); host.remove(); }
-beforeEach(() => { store = installLearning(); });
+beforeEach(() => {
+  store = installLearning();
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.spyOn(pretestApi, 'current').mockImplementation(async () => ({ attempt: null, total: 16, scope: '中文读写', progress: structuredClone(store.saved) }));
+});
+function withLegacyDraft() {
+  store.saved.state.drafts.assessment = { content_version: 1, current: 0, answers: [] };
+}
 afterEach(() => { app?.unmount(); host?.remove(); vi.restoreAllMocks(); });
 
 it('opens Home for a new account without starting or submitting an assessment', async () => {
@@ -26,7 +34,7 @@ it('opens Home for a new account without starting or submitting an assessment', 
   expect(learningApi.submit).not.toHaveBeenCalled(); expect(learningApi.quiz).not.toHaveBeenCalled();
 });
 it('saves assessment answers and page position and restores the draft after remount', async () => {
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   (host.querySelector('.practice-question input') as HTMLInputElement).click(); await settle();
   await click(host, '下一题');
   expect(store.saved.state.drafts.assessment.answers).toEqual([{ question_id: 'initial', selected_index: 0 }]);
@@ -38,7 +46,7 @@ it('saves assessment answers and page position and restores the draft after remo
 });
 it('submits pretest choices to the backend before automatically requesting AI analysis', async () => {
   vi.mocked(learningApi.analyze).mockResolvedValue(feedback);
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   expect(learningApi.analyze).not.toHaveBeenCalled();
   await answerQuiz(host, 'assessment');
   expect(learningApi.submit).toHaveBeenCalledOnce();
@@ -52,7 +60,7 @@ it('submits pretest choices to the backend before automatically requesting AI an
 });
 it('does not analyze or display a successful pretest when submitting fails and can retry', async () => {
   vi.mocked(learningApi.submit).mockRejectedValueOnce(new Error('提交连接失败'));
-  await mount(); await click(host, '开始测评'); await answerQuiz(host, 'assessment');
+  withLegacyDraft(); await mount(); await click(host, '开始测评'); await answerQuiz(host, 'assessment');
   expect(host.textContent).toContain('提交连接失败');
   expect(learningApi.analyze).not.toHaveBeenCalled(); expect(store.saved.results.assessment).toBeUndefined();
   const first = vi.mocked(learningApi.submit).mock.calls[0][1];
@@ -70,12 +78,12 @@ it('ignores an old analysis after resetting the assessment', async () => {
   let resolve!: (value: Analysis) => void;
   vi.mocked(learningApi.analyze).mockImplementation(() => new Promise(done => { resolve = done; }));
   await mount(); await click(host, '重新测评');
-  expect(learningApi.reset).toHaveBeenCalledOnce(); expect(host.textContent).toContain('开始测评');
+  expect(learningApi.reset).toHaveBeenCalledOnce(); expect(host.textContent).toContain('开始前测');
   resolve(feedback); await settle();
   expect(host.querySelector('.analysis-result')).toBeNull(); expect(store.saved.results.assessment).toBeUndefined();
 });
 it('retains unsaved answers and offers a save retry', async () => {
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   vi.mocked(learningApi.save).mockRejectedValueOnce(new Error('保存连接失败'));
   (host.querySelector('.practice-question input') as HTMLInputElement).click(); await settle();
   expect(host.textContent).toContain('保存连接失败'); expect(host.querySelector('input:checked')).not.toBeNull();
@@ -85,12 +93,12 @@ it('retains unsaved answers and offers a save retry', async () => {
 it('never overwrites server progress after a load failure or revision conflict', async () => {
   vi.mocked(learningApi.load).mockRejectedValueOnce(new Error('加载失败'));
   await mount(false); expect(host.textContent).toContain('加载失败'); expect(learningApi.save).not.toHaveBeenCalled();
-  await click(host, '重新加载进度'); await click(host, '学习设置'); await click(host, '开始测评');
+  withLegacyDraft(); await click(host, '重新加载进度'); await click(host, '学习设置'); await click(host, '开始测评');
   vi.mocked(learningApi.save).mockRejectedValueOnce(new AuthError('版本冲突', 409));
   (host.querySelector('.practice-question input') as HTMLInputElement).click(); await settle();
   expect(host.textContent).toContain('版本冲突');
   await click(host, '重新加载已保存进度');
-  expect(learningApi.save).toHaveBeenCalledOnce(); expect(store.saved.state.drafts.assessment).toBeUndefined();
+  expect(learningApi.save).toHaveBeenCalledOnce(); expect(store.saved.state.drafts.assessment.answers).toEqual([]);
 });
 it('saves explicit setup completion and restores Home with the selected direction', async () => {
   withAssessment(store.saved, 'travel');
@@ -126,7 +134,7 @@ it('shows profile data returned by the backend including unmeasured cells', asyn
   expect(host.textContent).not.toContain('固定示例');
 });
 it('saves a pretest draft through the complete authenticated app', async () => {
-  vi.spyOn(authApi, 'me').mockResolvedValue({ id: 'user-one', username: 'tester', display_name: '测试' });
+  withLegacyDraft(); vi.spyOn(authApi, 'me').mockResolvedValue({ id: 'user-one', username: 'tester', display_name: '测试' });
   host = document.createElement('div'); document.body.appendChild(host);
   app = createApp(RootApp); app.mount(host); await settle();
   await click(host, '学习设置'); await click(host, '开始测评');
@@ -176,7 +184,7 @@ it('uses workspace navigation without resetting the current course or previous s
 });
 
 it('jumps to unanswered questions and preserves answers when returning through Home', async () => {
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   (host.querySelector('.practice-question input') as HTMLInputElement).click(); await settle();
   const map = host.querySelector('.question-map')!;
   expect(map.querySelectorAll('button.answered')).toHaveLength(1);
@@ -186,7 +194,7 @@ it('jumps to unanswered questions and preserves answers when returning through H
   expect((host.querySelector('.quiz-submit-area > button.primary') as HTMLButtonElement).disabled).toBe(true);
   expect(store.saved.state.drafts.assessment.current).toBe(7);
   await click(host.querySelector('.workspace-nav') as HTMLElement, '学习首页');
-  expect(host.textContent).toContain('前测已作答 1 / 8 题');
+  expect(host.textContent).toContain('前测已处理 1 / 8 题');
   await click(host, '继续完成学习设置');
   expect(host.textContent).toContain('第 8 / 8 题');
   (host.querySelector('.question-map button') as HTMLButtonElement).click(); await settle();
@@ -195,7 +203,7 @@ it('jumps to unanswered questions and preserves answers when returning through H
 });
 
 it('announces saving, failure and recovery without claiming unsaved answers are saved', async () => {
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   let rejectSave!: (reason: Error) => void;
   vi.mocked(learningApi.save).mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
   (host.querySelector('.practice-question input') as HTMLInputElement).click(); await settle();
@@ -209,7 +217,7 @@ it('announces saving, failure and recovery without claiming unsaved answers are 
 });
 
 it('serializes saves and retains newer answers while an earlier save is in flight', async () => {
-  await mount(); await click(host, '开始测评');
+  withLegacyDraft(); await mount(); await click(host, '开始测评');
   const save = vi.mocked(learningApi.save);
   save.mockClear();
   let finishSave!: () => void;

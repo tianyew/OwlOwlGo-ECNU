@@ -1,10 +1,10 @@
 # MongoDB 接入与迁移安排
 
-更新：2026-12-01。MongoDB为目标数据库，代码迁移和验收尚待完成。本计划明确责任和完成方向，具体集合、接口与实施步骤由负责人结合开发确定。总分工见[本轮计划](../mgmt/iteration-01-plan.md)。
+更新：2026-12-01。MongoDB为目标数据库；账号仓储、连接、初始化、导入、Compose与测试已实现，现有业务数据切换需按运行说明执行。RAG与学习模块迁移尚待完成。本计划明确责任和完成方向，具体集合、接口与实施步骤由负责人结合开发确定。总分工见[本轮计划](../mgmt/iteration-01-plan.md)。
 
 ## 当前情况
 
-当前账号已有PostgreSQL/JSON适配，学习记录仍为JSON，RAG使用pgvector；MongoDB驱动、应用装配、部署和CI还没有完成切换。不能只改连接串就使用MongoDB。现有运行操作见[迁移前说明](current-storage-runtime.md)。
+账号已使用MongoDB，JSON适配保留作测试与导入兼容，PostgreSQL账号运行实现已删除，新Compose默认使用MongoDB账号；学习记录仍为JSON，RAG使用pgvector。账号使用 `OWL_ACCOUNT_BACKEND=mongodb` 与独立MongoDB配置，RAG继续使用 `DATABASE_URL`。新运行操作见[账号说明](accounts.md)，RAG操作见[PostgreSQL RAG说明](current-storage-runtime.md)。
 
 ## 各自负责的范围
 
@@ -33,7 +33,7 @@
 - RAG迁移使用可用的MongoDB Vector Search部署，保留来源、版本、可见性及检索分数含义；详见[RAG方案](rag.md)。
 - 数据库不可用时明确报错，不静默回退旧文件；真实测试使用隔离环境。
 
-目标配置包括MongoDB连接、业务库与测试库，以及RAG搜索索引配置。配置名称、版本和初始化入口在实现时落实；当前旧工具尚不能初始化MongoDB。数据结构参考[数据模型](data-model.md)，它是设计起点，允许根据查询和业务需要调整。
+账号配置和 `app.db.mongo_manage` 初始化/导入入口已落实，真实测试使用 `OWL_TEST_MONGODB_URI` 并创建随机隔离库；旧 `app.db.manage` 已删除；`import-postgres` 仅保留对旧用户表的只读查询。RAG搜索索引配置尚待实现。数据结构参考[数据模型](data-model.md)，它是设计起点，允许根据查询和业务需要调整。
 
 ## 迁移与完成标准
 

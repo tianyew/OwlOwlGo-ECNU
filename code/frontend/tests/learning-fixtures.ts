@@ -4,6 +4,9 @@ import bank from '../../backend/app/domain/content/curriculum.json';
 import assessmentItems from '../../backend/app/domain/learner/assessment_items.json';
 import { curriculumApi, type Topic } from '../src/shared/api/curriculum';
 import { learningApi, emptyState, emptyQuiz, type LearnerProfile, type Quiz, type QuizAnswer, type QuizResult, type SavedProgress } from '../src/shared/api/learning';
+import { contentApi } from '../src/shared/api/content';
+import { planApi, preferenceApi, type LearningPreferences, type StudyPlan } from '../src/shared/api/planning';
+import { pretestApi } from '../src/shared/api/pretest';
 
 export const topics: Topic[] = bank.topics.map(topic => ({
   id: topic.id, title: topic.title, english: topic.english, description: topic.description,
@@ -64,6 +67,46 @@ export function withAssessment(saved: SavedProgress, topic?: string) {
 export function installLearning(initial = savedFixture()) {
   const store = { saved: structuredClone(initial) };
   const submissions = new Map(Object.values(initial.results).map(result => [result.submission_id, result]));
+  const prefs: LearningPreferences = { version: 1, goal: '学会旅行问路', self_reported_level: 'beginner', daily_minutes: 30 };
+  const plans: { current: StudyPlan | null; candidate: StudyPlan | null } = { current: null, candidate: null };
+  vi.spyOn(contentApi, 'access').mockResolvedValue({ can_import: false });
+  vi.spyOn(pretestApi, 'current').mockImplementation(async () => ({
+    attempt: null, total: 16, scope: '中文读写', progress: structuredClone(store.saved),
+  }));
+  vi.spyOn(preferenceApi, 'get').mockImplementation(async () => structuredClone(prefs));
+  vi.spyOn(preferenceApi, 'save').mockImplementation(async body => {
+    Object.assign(prefs, body, { version: prefs.version + 1 });
+    return structuredClone(prefs);
+  });
+  vi.spyOn(planApi, 'current').mockImplementation(async () => ({
+    plan: plans.current, candidate: plans.candidate, requires_replanning: false,
+  }));
+  vi.spyOn(planApi, 'propose').mockImplementation(async body => {
+    const topic = topics.find(item => item.id === body.topic_id)!;
+    plans.candidate = {
+      plan_id: `plan-${body.topic_id}`, version: null, status: 'candidate', topic_id: body.topic_id,
+      goal: prefs.goal, daily_minutes: prefs.daily_minutes ?? 30, diff: [], created_at: 'now', accepted_at: null,
+      days: [{ day_index: 1, unit_ids: topic.units.map(unit => unit.id), total_minutes: 20 }],
+      units: topic.units.map(unit => ({
+        unit_id: unit.id, content_version: 1, title: unit.title, goal: unit.goal, duration_minutes: 20,
+        prerequisite_ids: [], reason: unit.goal, completion_rule: '完成本单元正式小测且全部答对。',
+      })),
+    };
+    return structuredClone(plans.candidate);
+  });
+  vi.spyOn(planApi, 'explain').mockResolvedValue({
+    status: 'fallback', source: 'rule', summary: '按先修顺序安排已审核课程。',
+    unit_reasons: [], change_reasons: [], model: null, prompt_version: 'plan-explain-v1',
+  });
+  vi.spyOn(planApi, 'accept').mockImplementation(async (_id, body) => {
+    plans.current = { ...plans.candidate!, status: 'accepted', version: (plans.current?.version ?? 0) + 1 };
+    plans.candidate = null;
+    store.saved.state.topic = plans.current.topic_id;
+    store.saved.state.stage = 'plan';
+    store.saved.state.onboarding_complete = true;
+    store.saved.revision = body.revision + 1;
+    return { plan: structuredClone(plans.current), progress: structuredClone(store.saved) };
+  });
   vi.spyOn(learningApi, 'report').mockImplementation(async id => {
     const result = submissions.get(id);
     if (!result || result.kind !== 'posttest') throw new Error('Missing posttest');
@@ -75,6 +118,8 @@ export function installLearning(initial = savedFixture()) {
       profile: structuredClone(store.saved.profile),
     };
   });
+  vi.spyOn(learningApi, 'posttestHistory').mockResolvedValue([]);
+  vi.spyOn(learningApi, 'review').mockResolvedValue({ items: [] });
   vi.spyOn(curriculumApi, 'load').mockImplementation(async () => ({ content_version: 1, topics: structuredClone(topics) }));
   vi.spyOn(learningApi, 'load').mockImplementation(async () => structuredClone(store.saved));
   vi.spyOn(learningApi, 'save').mockImplementation(async (state, revision) => {
