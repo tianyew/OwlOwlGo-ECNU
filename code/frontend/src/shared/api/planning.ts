@@ -29,6 +29,8 @@ export interface PlanExplanation {
   change_reasons: { change_id: string; text: string }[];
   model: string | null;
   prompt_version: string;
+  failure_reason?: 'not_configured' | 'timeout' | 'rate_limited' | 'incomplete_response'
+    | 'invalid_response' | 'invalid_generation' | 'provider_unavailable';
 }
 export interface StudyPlan {
   plan_id: string;

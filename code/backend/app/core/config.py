@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     companion_base_url: str = ""
     companion_model: str = ""
     companion_timeout: float = Field(default=45, ge=1, le=120)
+    companion_recent_rounds: int = Field(default=6, ge=1, le=12)
+    companion_context_tokens: int = Field(default=6000, ge=3000, le=32000)
+    companion_summary_tokens: int = Field(default=800, ge=500, le=2000)
+    companion_memory_days: int = Field(default=30, ge=1, le=90)
+    companion_memory_worker_seconds: float = Field(default=2, ge=0.1, le=60)
     database_url: SecretStr = SecretStr("")
     # auto preserves JSON fixtures; DATABASE_URL is only used by explicit legacy/import tools.
     owl_account_backend: Literal["auto", "mongodb", "json"] = "auto"

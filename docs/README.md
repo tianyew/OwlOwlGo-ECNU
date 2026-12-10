@@ -25,6 +25,8 @@
 | 软件设计 | [数据模型](software/data-model.md) | 方向、诊断、计划修订、汉语内容、学习事件与复习关系 |
 | 接口调用 | [RAG 接口与调用方法](software/rag-api.md) | 入库授权、自动切片入库、检索参数、curl/Python/前端调用与联调验收 |
 | 助手模块 | [AI 学习助手](software/ai-assistant.md) | 独立练习、模型配置、提示与重试、MongoDB 初始化和接口 |
+| 规划说明 | [AI 说明与重试](software/planning-explanation.md) | 证据引用校验、规则回退原因、缓存与主动重试 |
+| 伴学记忆 | [上下文与记忆 A+B](software/companion-memory.md) | 近期对话、明确偏好、摘录摘要、任务恢复、删除与升级 |
 | 课程生成 | [个性化课程正文](software/generated-lessons.md) | 前测驱动的单元正文生成、校验、保存、展示与失败重试 |
 | 测试结果 | [AI 助手自测](testing/ai-assistant-results.md) | 真实模型流程、MongoDB 验证、回归结果与当前边界 |
 | 测试用例（全功能） | [OwlOwlGo 测试用例](testing/owlowlgo-test-cases.md) | A–E 组 + RAG；`tests/unit`、`tests/integration` |

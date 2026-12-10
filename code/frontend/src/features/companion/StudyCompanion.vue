@@ -2,13 +2,18 @@
 import { nextTick, ref, toRef, watch } from 'vue';
 import AppIcon from '../../shared/components/AppIcon.vue';
 import OwlAvatar from './OwlAvatar.vue';
+import CompanionMemorySettings from './CompanionMemorySettings.vue';
 import type { CompanionContext } from './demo';
 import { useCompanion } from './useCompanion';
+import { useCompanionFloating } from './useCompanionFloating';
 
 const props = defineProps<{ context: CompanionContext }>();
 const open = ref(false);
 const launcher = ref<HTMLButtonElement>();
 const editor = ref<HTMLTextAreaElement>();
+const restorer = ref<HTMLButtonElement>();
+const { hidden, dragging, widgetStyle, panelStyle, pointerDown, pointerMove, pointerEnd,
+  consumeClick, moveKey, setHidden } = useCompanionFloating();
 const { session, input, practice, busy, error, preferences, preferencesReady, savingPreferences,
   selected, pending, allowed, blockedReason, question, questionState, waiting, messages,
   act, send, startPractice, togglePreferences, retry, reload } = useCompanion(toRef(props, 'context'), open);
@@ -16,6 +21,15 @@ async function close() { open.value = false; await nextTick(); launcher.value?.f
 async function toggle() {
   if (open.value) return close();
   open.value = true; await nextTick(); editor.value?.focus();
+}
+function launcherClick(event: MouseEvent) { if (!consumeClick(event)) void toggle(); }
+async function hide() {
+  open.value = false; setHidden(true);
+  await nextTick(); restorer.value?.focus();
+}
+async function show() {
+  setHidden(false);
+  await nextTick(); launcher.value?.focus();
 }
 function keydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
@@ -30,21 +44,25 @@ watch(busy, async value => {
 
 <template>
   <Teleport to="body">
-    <div class="study-companion">
-      <section v-if="open" id="study-companion-panel" class="companion-panel" role="dialog" aria-modal="false" aria-labelledby="study-companion-title" @keydown.esc.stop.prevent="close">
+    <div class="study-companion" :class="{ 'companion-dragging': dragging }" :style="widgetStyle">
+      <button v-if="hidden" ref="restorer" type="button" class="companion-restore" aria-label="显示 AI 伴学" @click="show">‹ 伴学</button>
+      <template v-else>
+      <section v-if="open" id="study-companion-panel" class="companion-panel" :style="panelStyle" role="dialog" aria-modal="false" aria-labelledby="study-companion-title" @keydown.esc.stop.prevent="close">
         <header class="companion-header">
           <span class="companion-header-avatar"><OwlAvatar /></span>
           <div class="companion-heading"><h2 id="study-companion-title">小鸮 <span>AI 伴学</span></h2><p>一个问题，一小步。</p></div>
+          <button type="button" class="companion-hide-text" aria-label="隐藏伴学悬浮形象" @click="hide">隐藏</button>
           <button type="button" class="companion-icon-button" aria-label="收起 AI 伴学" @click="close">×</button>
         </header>
         <div class="companion-context"><AppIcon name="book" /><span>{{ context.label }}</span></div>
         <div v-if="!allowed" class="companion-notice" role="status">{{ blockedReason }}</div>
         <template v-else>
-          <div class="companion-notice">{{ session?.sample !== false ? '旅游首单元 · 示例独立练习' : '独立练习' }} · 不计正式成绩</div>
+          <div class="companion-notice"><strong>本课重点</strong>：{{ session?.lesson.goal || context.lesson?.goal || '可以随时回到本课继续学习' }}</div>
           <label class="companion-preferences"><input type="checkbox" :checked="preferences.proactive_hints" :disabled="!preferencesReady || savingPreferences" @change="togglePreferences" />允许主动提示 <small>连续答错时只邀请求助</small></label>
         </template>
         <div class="companion-transcript">
-          <p v-if="allowed && !messages.length">可以问问本课句型，或进入独立练习，请小鸮逐步提示。</p>
+          <CompanionMemorySettings v-if="allowed" :key="context.key" :disabled="waiting" @changed="reload" />
+          <p v-if="allowed && !messages.length">可以聊中文、日常生活或其他问题，也能一起练习本课内容。</p>
           <section v-if="allowed && practice && question && session" class="companion-practice" aria-label="独立练习">
             <h3>独立练习 <small>不计正式成绩</small></h3>
             <nav class="companion-question-map" aria-label="练习题目"><button v-for="(item, index) in session.questions" :key="item.id" type="button" :aria-current="item.id === question.id ? 'step' : undefined" :disabled="waiting" @click="act('select_question', '', item.id)">{{ index + 1 }}</button></nav>
@@ -57,7 +75,15 @@ watch(busy, async value => {
           <div class="companion-messages" role="log" aria-label="伴学对话" aria-live="polite" tabindex="0">
             <template v-for="message in messages" :key="message.id">
               <article class="companion-message companion-message-user"><span class="companion-message-author">你</span><p>{{ message.question }}</p></article>
-              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }} · 帮助级别 {{ message.feedback.level }}</span><p>{{ message.feedback.text }}</p></article>
+              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }}<template v-if="message.feedback.content_kind !== 'chat'"> · 帮助级别 {{ message.feedback.level }}</template></span><p>{{ message.feedback.text }}</p>
+                <details v-if="message.feedback.retrieval?.status === 'used' && message.feedback.retrieval.sources.length" class="companion-sources">
+                  <summary>参考资料 · {{ message.feedback.retrieval.sources.length }} 条</summary>
+                  <ul><li v-for="source in message.feedback.retrieval.sources" :key="source.chunk_id"><strong>{{ source.title }}</strong><br>{{ source.source }} · 第 {{ source.content_version }} 版</li></ul>
+                </details>
+                <small v-else-if="message.feedback.retrieval?.status === 'empty'" class="companion-rag-note">知识库暂无匹配资料，本次未使用知识库资料。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'unavailable'" class="companion-rag-note">知识库暂不可用，本次未使用知识库资料。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'filtered'" class="companion-rag-note">本次未使用知识库资料。</small>
+              </article>
             </template>
           </div>
           <p v-if="allowed && (busy || session?.pending_event)" role="status">{{ session?.pending_event || pending ? '正在确认生成结果…' : '正在读取练习记录…' }}</p>
@@ -65,6 +91,7 @@ watch(busy, async value => {
         </div>
         <div v-if="allowed" class="companion-bottom">
           <div class="companion-actions" aria-label="伴学快捷提问">
+            <button type="button" :disabled="waiting || !session" @click="act('new_topic')">开始新话题</button>
             <button v-if="!practice" type="button" :disabled="waiting" @click="startPractice">独立练习</button>
             <button v-if="!practice" type="button" :disabled="waiting" @click="act('chat', '请结合本课内容讲讲核心句型。')">讲讲本课句型</button>
             <button v-if="practice" type="button" :disabled="waiting" @click="act('hint')">{{ (questionState?.hint_level ?? 0) >= 2 ? '再提示' : '给我提示' }}</button>
@@ -72,16 +99,25 @@ watch(busy, async value => {
             <button type="button" :disabled="waiting" @click="act('example')">换个例句</button>
             <button type="button" :disabled="waiting" @click="act('scenario')">情境练习</button>
           </div>
-          <form class="companion-composer" @submit.prevent="send"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="1000" rows="2" placeholder="问问本课的词语或句型…" :disabled="waiting" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim() || waiting" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
+          <form class="companion-composer" @submit.prevent="send"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="1000" rows="2" placeholder="聊聊你的问题，或问问本课内容…" :disabled="waiting" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim() || waiting" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
           <div class="companion-footer"><span>练习记录自动保存 · {{ input.length }}/1000</span></div>
         </div>
       </section>
-      <button ref="launcher" type="button" class="companion-launcher" :class="{ 'companion-launcher-open': open }" :aria-label="open ? '收起 AI 伴学' : '打开 AI 伴学：小鸮'" :aria-expanded="open" aria-controls="study-companion-panel" @click="toggle"><span class="companion-launcher-owl"><OwlAvatar :waving="!open" /></span><span class="companion-launcher-label">AI 伴学</span></button>
+      <div class="companion-dock">
+        <button ref="launcher" type="button" class="companion-launcher" :class="{ 'companion-launcher-open': open }" :aria-label="open ? '收起 AI 伴学' : '打开 AI 伴学：小鸮'" :aria-expanded="open" aria-describedby="companion-move-help" aria-controls="study-companion-panel" title="点击聊天，拖动移动" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd" @keydown="moveKey" @click="launcherClick"><span class="companion-launcher-owl"><OwlAvatar :waving="!open && !dragging" /></span><span class="companion-launcher-label">AI 伴学</span></button>
+        <button type="button" class="companion-hide" aria-label="隐藏 AI 伴学" title="隐藏小鸮" @click="hide">×</button>
+        <span id="companion-move-help" class="sr-only">可拖动调整位置，也可聚焦后用方向键移动；右上角可隐藏。</span>
+      </div>
+      </template>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
+.companion-sources, .companion-rag-note { display: block; margin-top: 7px; font-size: 11px; line-height: 1.6; color: #657386; overflow-wrap: anywhere; }
+.companion-sources summary { cursor: pointer; }
+.companion-sources ul { padding-left: 18px; }
+.companion-sources li { margin: 7px 0; }
 .companion-notice { padding: 10px 16px; background: #f4f9ff; color: #456; font-size: 12px; line-height: 1.6; }
 .companion-preferences { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; font-size: 12px; }
 .companion-preferences small { color: #657386; }
@@ -94,13 +130,18 @@ watch(busy, async value => {
 .companion-question-map button[aria-current] { background: #0071e3; color: white; }
 .companion-error { padding: 10px; background: #fff5ed; border-radius: 10px; font-size: 12px; line-height: 1.6; }
 .companion-error button { margin: 3px; }.companion-panel button:disabled { cursor: default; opacity: .55; }
-.study-companion { --companion-blue: #0071e3; position: fixed; right: 24px; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 60; color: #293544; font-family: inherit; }
-.companion-launcher { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; width: 80px; height: 90px; padding: 0; border: 0; background: transparent; color: #0057b3; filter: drop-shadow(0 5px 9px #154d8624); }
-.companion-launcher:hover { transform: translateY(-3px); }
+.study-companion { --companion-blue: #0071e3; position: fixed; z-index: 60; color: #293544; font-family: inherit; }
+.companion-dock { position: relative; width: fit-content; }
+.companion-launcher { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; width: 80px; height: 90px; padding: 0; border: 0; background: transparent; color: #0057b3; filter: drop-shadow(0 5px 9px #154d8624); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.companion-launcher:active, .companion-dragging .companion-launcher { cursor: grabbing; transform: none; }
+.companion-hide { position: absolute; right: -5px; top: -5px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid #cfe1f3; border-radius: 50%; color: #657386; background: white; font-size: 18px; box-shadow: 0 2px 6px #254e7914; }
+.companion-hide:hover { color: #0071e3; background: #edf6ff; }
+.companion-hide-text { min-height: 36px; padding: 6px; border: 0; background: transparent; color: #657386; font-size: 12px; }
+.companion-restore { position: fixed; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); min-height: 38px; padding: 7px 10px; border: 1px solid #cfe1f3; border-right: 0; border-radius: 12px 0 0 12px; color: #2568a8; background: #f4f9ff; font-size: 12px; box-shadow: 0 2px 8px #254e7912; }
 .companion-launcher-owl { display: block; width: 76px; height: 76px; }
 .companion-launcher-label { position: relative; margin-top: -7px; padding: 4px 12px; border: 2px solid #b9d9f6; border-radius: 999px; background: white; font-size: 12px; font-weight: 750; white-space: nowrap; box-shadow: 0 2px 0 #d3e7fa; }
 .companion-launcher-open .companion-launcher-label { color: white; background: var(--companion-blue); border-color: var(--companion-blue); }
-.companion-panel { position: absolute; right: 0; bottom: 106px; display: flex; flex-direction: column; width: 390px; height: min(610px, calc(100dvh - 150px)); max-height: calc(100dvh - 150px); overflow: hidden; background: white; border: 2px solid #b9d9f6; border-radius: 24px; box-shadow: 0 12px 45px #254e792b, 0 4px 0 #d3e7fa; }
+.companion-panel { position: fixed; z-index: 2; display: flex; flex-direction: column; overflow: hidden; background: white; border: 2px solid #b9d9f6; border-radius: 24px; box-shadow: 0 12px 45px #254e792b, 0 4px 0 #d3e7fa; }
 .companion-header { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 16px 18px 12px; background: #f4f9ff; }
 .companion-header-avatar { width: 48px; height: 48px; flex-shrink: 0; }
 .companion-heading { flex: 1; min-width: 0; }.companion-heading h2 { margin: 0; font-size: 19px; letter-spacing: 0; }.companion-heading h2 span { margin-left: 5px; color: #0071e3; font-size: 12px; font-weight: 650; }.companion-heading p { margin: 4px 0 0; color: #657386; font-size: 12px; }
@@ -120,9 +161,8 @@ watch(busy, async value => {
 .companion-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; color: #8995a4; font-size: 10px; }.companion-footer button { min-height: 28px; padding: 3px 0 3px 6px; border: 0; color: #657386; background: transparent; font-size: 10px; }
 .study-companion button:focus-visible, .companion-messages:focus-visible { outline: 3px solid #0071e3; outline-offset: 3px; }
 @media (max-width: 600px) {
-  .study-companion { right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); }
   .companion-launcher { width: 66px; height: 80px; }.companion-launcher-owl { width: 66px; height: 66px; }.companion-launcher-label { font-size: 11px; padding: 4px 10px; }
-  .companion-panel { position: fixed; left: 12px; right: 12px; bottom: calc(105px + env(safe-area-inset-bottom)); width: auto; height: min(590px, calc(100dvh - 130px - env(safe-area-inset-bottom))); max-height: calc(100dvh - 130px - env(safe-area-inset-bottom)); border-radius: 21px; }
+  .companion-panel { border-radius: 21px; }
   .companion-transcript { padding: 14px; }.companion-header { padding: 12px 14px 10px; }.companion-welcome-owl { width: 52px; height: 52px; }
   .companion-composer textarea { font-size: 16px; }
 }

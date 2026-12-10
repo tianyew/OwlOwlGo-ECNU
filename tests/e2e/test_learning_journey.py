@@ -47,6 +47,45 @@ def start_server(stack, command, cwd, env, log_path):
     return process
 
 
+def assert_compact_buttons(group):
+    expect(group).to_be_visible()
+    # Capture one layout snapshot; async heading focus can scroll between browser calls.
+    boxes = group.get_by_role("button").evaluate_all(
+        "buttons => buttons.map(button => { const r = button.getBoundingClientRect(); "
+        "return { x: r.x, y: r.y, width: r.width, height: r.height }; })"
+    )
+    assert len(boxes) >= 2
+    for left, right in zip(boxes, boxes[1:]):
+        assert abs(left["y"] - right["y"]) <= 2
+        assert 0 <= right["x"] - (left["x"] + left["width"]) <= 12
+
+
+def drag_owl(page, *, touch=False):
+    launcher = page.locator(".companion-launcher")
+    before = launcher.bounding_box()
+    x, y = before["x"] + before["width"] / 2, before["y"] + before["height"] / 2
+    if touch:
+        target_x, target_y = page.viewport_size["width"] - 60, page.viewport_size["height"] - 120
+        session = page.context.new_cdp_session(page)
+        session.send("Input.dispatchTouchEvent", {"type": "touchStart",
+                     "touchPoints": [{"x": x, "y": y}]})
+        session.send("Input.dispatchTouchEvent", {"type": "touchMove",
+                     "touchPoints": [{"x": target_x, "y": target_y}]})
+        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        session.detach()
+    else:
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(60, 180, steps=8)
+        page.mouse.up()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    after = launcher.bounding_box()
+    assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 20
+    assert after["x"] >= 0 and after["y"] >= 0
+    assert after["x"] + after["width"] <= page.viewport_size["width"]
+    assert after["y"] + after["height"] <= page.viewport_size["height"]
+
+
 @pytest.mark.parametrize("generated_lessons", [False, True])
 def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lessons):
     with socket.socket() as api_socket, socket.socket() as web_socket:
@@ -64,6 +103,7 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         "OWL_LOG_FILE": str(tmp_path / "app.log"), "OWL_SECURE_COOKIES": "false",
         "OWL_SEED_DEMO_ACCOUNT": "false", "RAG_ENABLED": "false", "DEEPSEEK_API_KEY": "",
         "OWL_LOCAL_POSTTEST_BANK": "", "MONGODB_URI": "",
+        "CONTENT_USERNAMES": "classroom_e2e",
     }
     catalog = json.loads((backend / "app/domain/content/curriculum.json").read_text("utf-8"))
     answers = [q["answer"] for q in catalog["topics"][0]["units"][0]["quiz"]]
@@ -74,8 +114,43 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             "import json\nfrom unittest.mock import patch\n"
             "from app.main import create_app\n"
             "from tests.integration.test_lessons import lesson_fixture\n"
-            "patch('app.services.lessons.DeepSeekClient.complete', "
-            "return_value=json.dumps(lesson_fixture())).start()\napp = create_app()\n",
+            "from tests.integration.test_companion import Model, MemoryRepository\n"
+            "from tests.integration.test_companion_rag import material\n"
+            "from app.schemas.retrieval import RetrievalResult\n"
+            "plan_calls = 0\n"
+            "def complete(self, prompt, evidence, **kwargs):\n"
+            "    global plan_calls\n"
+            "    if 'allowed_unit_ids' in prompt:\n"
+            "        plan_calls += 1\n"
+            "        if plan_calls == 1: return '{}'\n"
+            "        return json.dumps({'summary': '按本课目标和每天时间循序安排学习。', "
+            "'unit_reasons': [{'unit_id': u['unit_id'], 'text': '根据本课目标练习。', "
+            "'evidence_ids': [evidence['diagnosis']['diagnosis_id']]} for u in evidence['units'] "
+            "if not u.get('already_completed')], 'change_reasons': "
+            "[{'change_id': c['change_id'], 'text': c['text']} for c in evidence['diff']]})\n"
+            "    return json.dumps(lesson_fixture())\n"
+            "patch('app.services.lessons.DeepSeekClient.complete', complete).start()\n"
+            "class RagModel(Model):\n"
+            "    def complete(self, prompt, evidence):\n"
+            "        value = super().complete(prompt, evidence)\n"
+            "        if evidence['message'] == '和同学吵架后应该怎么道歉？':\n"
+            "            return {**value, 'knowledge_points': [], 'source_ids': [], "
+            "'text': '可以先冷静下来，再说：刚才我说话太冲了，对不起。我愿意听听你的想法。'}\n"
+            "        if evidence['message'] == '把刚才的道歉改成一条短信':\n"
+            "            assert any('对不起' in h['assistant_reply'] "
+            "for h in evidence['context']['recent_dialogue'])\n"
+            "            return {**value, 'knowledge_points': [], 'source_ids': [], "
+            "'text': '刚才我语气不好，对不起，等你愿意时我们再聊聊。'}\n"
+            "        if evidence['message'] == '把刚才那个例句再解释一下':\n"
+            "            assert evidence['context']['recent_dialogue']\n"
+            "            assert evidence['context']['teaching_preferences']['explanation_language'] == 'en'\n"
+            "        return {**value, 'source_ids': "
+            "[hit['chunk_id'] for hit in evidence['retrieved_materials']]}\n"
+            "app = create_app(companion_repository=MemoryRepository(), companion_model=RagModel())\n"
+            "from unittest.mock import Mock\n"
+            "app.state.companion.retrieval = Mock()\n"
+            "app.state.companion.retrieval.search.return_value = RetrievalResult("
+            "hits=[material()], embedding_key='e2e-embedding-v1')\n",
             encoding="utf-8",
         )
         env["PYTHONPATH"] = str(tmp_path) + os.pathsep + str(backend)
@@ -94,7 +169,7 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         playwright = stack.enter_context(sync_playwright())
         browser = playwright.chromium.launch()
         stack.callback(browser.close)
-        page = browser.new_page()
+        page = browser.new_page(has_touch=True)
         page.set_default_timeout(10000)
         page.goto(url)
         page.get_by_role("button", name="没有账号？去注册").click()
@@ -118,15 +193,90 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         page.get_by_label("学习目标").fill("学会旅游问路")
         page.get_by_label("每天分钟").fill("30")
         page.get_by_role("button", name="生成安排").press("Enter")
+        assert_compact_buttons(page.get_by_role("group", name="账号操作"))
+        assert_compact_buttons(page.get_by_role("group", name="候选学习安排操作"))
+        if generated_lessons:
+            retry = page.get_by_role("button", name="重新生成 AI 说明", exact=True)
+            expect(retry).to_be_visible()
+            expect(page.get_by_text("AI 说明未通过内容或引用校验，可以重试。", exact=True)).to_be_visible()
+            retry.click()
+            expect(page.get_by_text("AI 生成说明", exact=True)).to_be_visible()
+            expect(page.get_by_text("按本课目标和每天时间循序安排学习。", exact=True)).to_be_visible()
+            page.screenshot(path=str(tmp_path / "compact-plan-desktop.png"))
+            page.get_by_role("group", name="账号操作").scroll_into_view_if_needed()
+            page.screenshot(path=str(tmp_path / "compact-account-desktop.png"))
+            drag_owl(page)
+            page.get_by_role("button", name="隐藏 AI 伴学", exact=True).click()
+            expect(page.locator(".companion-launcher")).to_have_count(0)
+            expect(page.get_by_role("button", name="显示 AI 伴学", exact=True)).to_be_visible()
         page.get_by_role("button", name="接受计划").press("Enter")
         lesson = page.get_by_role("region", name="课程正文")
         if generated_lessons:
             expect(lesson).to_contain_text("AI 生成课程")
+            # Reproduce an untouched post-test draft retained while returning to a lesson.
+            saved = page.request.get(url + "/api/v1/learning/progress").json()
+            saved["state"]["drafts"]["post-travel"] = {
+                "content_version": 1, "current": 1, "answers": [],
+            }
+            update = page.request.put(url + "/api/v1/learning/progress", data={
+                "state": saved["state"], "revision": saved["revision"],
+            })
+            assert update.status == 200
+            page.reload()
+            page.get_by_role("button", name="我的学习", exact=True).click()
+            expect(lesson).to_contain_text("AI 生成课程")
             expect(lesson).to_contain_text("根据前测，本课先辨认地点")
+            # Hiding survives the page reload above and can be reversed without opening chat.
+            expect(page.get_by_role("button", name="显示 AI 伴学", exact=True)).to_be_visible()
             page.set_viewport_size({"width": 390, "height": 844})
+            page.get_by_role("button", name="显示 AI 伴学", exact=True).click()
+            drag_owl(page, touch=True)
             lesson.scroll_into_view_if_needed()
             page.screenshot(path=str(tmp_path / "generated-lesson-mobile.png"))
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.get_by_role("button", name="打开 AI 伴学：小鸮", exact=True).click()
+            assistant = page.get_by_role("dialog")
+            assistant.get_by_role("button", name="讲讲本课句型", exact=True).click()
+            expect(assistant).to_contain_text("参考资料 · 1 条")
+            assistant.get_by_text("参考资料 · 1 条").click()
+            expect(assistant.get_by_text("礼貌问路教学说明", exact=True)).to_be_visible()
+            page.screenshot(path=str(tmp_path / "companion-rag-mobile.png"))
+            assistant.get_by_role("button", name="换个例句", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(2)
+            assistant.get_by_text("对话与记忆设置", exact=True).click()
+            memory = assistant.locator(".memory-settings")
+            memory.get_by_label("跨次使用讲解偏好").check()
+            memory.get_by_label("解释语言").select_option("en")
+            memory.get_by_label("显示带调拼音").check()
+            save_memory = memory.get_by_role("button", name="保存记忆设置", exact=True)
+            save_memory.click()
+            expect(save_memory).to_be_enabled()
+            assert page.request.get(url + "/api/v1/learning/assistant-memory").json()[
+                "settings"]["explanation_language"] == "en"
+            assistant.get_by_label("向小鸮提问").fill("把刚才那个例句再解释一下")
+            assistant.get_by_role("button", name="发送提问", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(3)
+            assistant.get_by_label("向小鸮提问").fill("和同学吵架后应该怎么道歉？")
+            assistant.get_by_role("button", name="发送提问", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(4)
+            expect(assistant.locator(".companion-message-assistant").last).to_contain_text("我愿意听听你的想法")
+            expect(assistant.locator(".companion-message-assistant").last.locator(
+                ".companion-message-author")).not_to_contain_text("帮助级别")
+            expect(assistant.locator(".companion-notice")).to_contain_text("本课重点")
+            assistant.get_by_label("向小鸮提问").fill("把刚才的道歉改成一条短信")
+            assistant.get_by_role("button", name="发送提问", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(5)
+            expect(assistant.locator(".companion-message-assistant").last).to_contain_text("等你愿意时")
+            assistant.get_by_role("button", name="开始新话题", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(0)
+            memory.get_by_role("button", name="清除伴学记忆", exact=True).click()
+            memory.get_by_role("button", name="确认清除", exact=True).click()
+            expect(memory.get_by_text("暂无保存的偏好或会话摘要。", exact=True)).to_be_visible()
+            assert page.request.get(url + "/api/v1/learning/assistant-memory").json()[
+                "settings"]["generation"] == 1
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.screenshot(path=str(tmp_path / "companion-memory-mobile.png"))
+            assistant.get_by_role("button", name="收起 AI 伴学", exact=True).click()
         else:
             expect(lesson).to_contain_text("本课正文生成未成功")
         quiz = page.locator(".practice-quiz")
@@ -145,3 +295,21 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         expect(page.get_by_text("本方向已完成 1 / 5 个单元")).to_be_visible()
         if generated_lessons:
             expect(page.get_by_role("region", name="课程正文")).to_contain_text("根据前测，本课先辨认地点")
+            page.get_by_role("navigation", name="单元底部分页").get_by_role(
+                "button", name="下一单元 →", exact=True,
+            ).click()
+            page.get_by_role("button", name="打开 AI 伴学：小鸮", exact=True).click()
+            assistant = page.get_by_role("dialog")
+            expect(assistant).to_contain_text("交通路线与换乘")
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(0)
+            assistant.get_by_role("button", name="换个例句", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(1)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assistant.get_by_role("button", name="隐藏伴学悬浮形象", exact=True).click()
+            page.get_by_role("button", name="学习方向", exact=True).click()
+            page.get_by_role("button", name="生成安排", exact=True).click()
+            expect(page.get_by_role("group", name="候选学习安排操作")).to_be_visible()
+            assert_compact_buttons(page.get_by_role("group", name="候选学习安排操作"))
+            assert_compact_buttons(page.get_by_role("group", name="账号操作"))
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.screenshot(path=str(tmp_path / "compact-plan-mobile.png"), full_page=True)

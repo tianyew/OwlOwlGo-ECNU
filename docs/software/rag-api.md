@@ -6,6 +6,8 @@
 
 远程调用需要服务地址和本站账号，入库还需维护者授予写入权限；调用方不需要数据库密码或 Embedding 密钥。部署和 CLI 维护见 [RAG 基础模块指南](rag.md)。
 
+AI 助手现已通过后端内部服务接入检索、引用校验与来源展示，范围及运行方法见 [AI 学习助手](ai-assistant.md#rag-教学资料)。课程正文生成和计划服务仍未消费检索结果。
+
 | 方法 | 路径 | 用途 | 权限 |
 | --- | --- | --- | --- |
 | POST | `/api/v1/knowledge/documents` | 文档入库及版本更新，自动切片和向量化 | 登录且用户 ID 在入库名单中 |
@@ -25,6 +27,14 @@
 `127.0.0.1` 表示调用者自己的电脑；访问其他同学的服务时必须换成对方的地址。登录和检索应使用同一个基地址，避免混用 `localhost` 与 `127.0.0.1` 导致 Cookie 无法复用。
 
 维护者需确认后端已设置 `RAG_ENABLED=true` 并重启，数据库已初始化，当前 Embedding 配置下已有可检索资料。CLI 检索成功不代表 HTTP 服务已经启用。
+
+### 本地 Ollama 与故障定位
+
+本地模型使用 `RAG_EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1`，密钥填非空占位值 `ollama`，模型名与 `ollama list` 一致，维度与模型输出一致。后端对 `localhost`、IPv4/IPv6 loopback 的向量请求固定直连，不继承终端的 HTTP/HTTPS/ALL_PROXY，避免 Clash 等代理导致终端与后端表现不同；远程服务仍遵循原有代理环境设置。
+
+在 `code/backend` 下执行 `.venv/bin/python -m app.services.knowledge_cli embedding-check` 可单独验证实际配置的模型、向量维度和环境变量覆盖项，不需要数据库，也不会写入资料。`init/check` 只验证数据库与索引，不测试模型连通性。成功应返回 `status=ready`；本地服务还返回 `loopback_proxy_bypassed=true`。
+
+CLI 将 Embedding 错误细分为 `not_configured`、`connection_failed`、`proxy_failed`、`timeout`、`access_denied`、`not_found`、`http_error`、`transport_failed`、`invalid_response`，仅显示受控提示和 HTTP 状态，不回显供应商响应体或密钥。文档版本冲突、输入文件不可读及配置错误单独报告。HTTP 接口继续返回原有稳定的 503 响应。
 
 接口描述可通过同一 FastAPI 服务的 `/docs` 和 `/openapi.json` 查看；当前 Docker 网关只代理 `/api/`，访问文档时需使用可达的 FastAPI 地址。
 

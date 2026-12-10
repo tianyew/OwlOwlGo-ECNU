@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -11,11 +12,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import Settings
 from app.db.data_migration import import_knowledge
 from app.db.mongo import mongo_client
+from app.db.repositories.knowledge import DocumentConflict
 from app.db.repositories.mongo_knowledge import MongoKnowledgeRepository
 from app.db.schema import check_schema, initialize_schema
 from app.db.session import database_engine
 from app.db.vector_index import check_vector_index, initialize_vector_index
-from app.integrations.embedding.client import CompatibleEmbedder, EmbeddingUnavailable
+from app.integrations.embedding.client import (
+    CompatibleEmbedder,
+    EmbeddingUnavailable,
+    local_endpoint,
+)
 from app.schemas.retrieval import KnowledgeDocument, RetrievalQuery
 from app.services.retrieval import IngestionService, RetrievalService
 
@@ -27,6 +33,10 @@ def main():
         "init", help="Initialize collections and wait for the versioned vector index"
     )
     commands.add_parser("check", help="Read-only schema and vector index readiness check")
+    commands.add_parser(
+        "embedding-check",
+        help="Test configured embedding without a database or changing documents",
+    )
     legacy = commands.add_parser(
         "import-postgres", help="Copy and verify existing vectors unchanged"
     )
@@ -42,6 +52,31 @@ def main():
     client = engine = None
     try:
         settings = Settings()
+        if args.command == "embedding-check":
+            vectors = CompatibleEmbedder(settings).embed(["两个第三声连在一起怎么读？"])
+            print(
+                json.dumps(
+                    {
+                        "status": "ready",
+                        "model": settings.rag_embedding_model,
+                        "dimensions": len(vectors[0]),
+                        "loopback_proxy_bypassed": local_endpoint(settings.rag_embedding_base_url),
+                        "environment_overrides": [
+                            name
+                            for name in (
+                                "RAG_EMBEDDING_BASE_URL",
+                                "RAG_EMBEDDING_MODEL",
+                                "RAG_EMBEDDING_DIMENSIONS",
+                                "RAG_EMBEDDING_API_KEY",
+                                "RAG_EMBEDDING_REVISION",
+                            )
+                            if name in os.environ
+                        ],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return
         client = mongo_client(settings)
         db = client[settings.mongodb_database]
         repo = MongoKnowledgeRepository(
@@ -87,10 +122,16 @@ def main():
         parser.exit(
             1, "Knowledge storage/index unavailable; check configuration and run init/check.\n"
         )
-    except (EmbeddingUnavailable, ValueError, OSError):
+    except EmbeddingUnavailable as exc:
+        parser.exit(1, f"Embedding unavailable [{exc.reason}]: {exc}\n")
+    except DocumentConflict:
         parser.exit(
-            1, "Invalid input, migration conflict or embedding failure; source unchanged.\n"
+            1, "Document version conflict; changed content requires a newer content_version.\n"
         )
+    except OSError:
+        parser.exit(1, "Cannot read the input file; check the path and file permissions.\n")
+    except ValueError:
+        parser.exit(1, "Invalid input or configuration; source unchanged.\n")
     finally:
         if client is not None:
             client.close()

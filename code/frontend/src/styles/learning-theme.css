@@ -45,6 +45,14 @@ h1, h2, h3 { font-weight: 750; letter-spacing: -.025em; }
 .text-button { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 700; }
 .text-button .app-icon { width: 17px; height: 17px; }
 .account-bar .secondary { min-height: 36px; border: 2px solid var(--line); background: var(--surface); }
+.account-bar { flex-wrap: wrap; gap: 10px 16px; }
+.account-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.account-actions .secondary { min-height: 36px; padding: 6px 12px; border-radius: 10px; box-shadow: 0 2px 0 var(--neutral-edge); }
+.question-actions.plan-actions { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.plan-actions > .primary, .plan-actions > .secondary { width: auto; min-height: 40px; padding: 8px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 2px 0 var(--neutral-edge); }
+.plan-actions > .primary { box-shadow: 0 2px 0 var(--accent-edge); }
+.plan-cancel { min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px; color: var(--muted); background: transparent; font-size: 14px; }
+.plan-cancel:hover:not(:disabled) { color: var(--ink); background: var(--accent-soft); }
 
 /* Navigation stays quiet; the blue outline identifies the current section. */
 .learning-sidebar { border-right-width: 2px; }
