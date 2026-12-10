@@ -19,7 +19,7 @@ def main():
             initialize_schema(client[settings.mongodb_database])
     except (ValueError, RuntimeError, PyMongoError):
         parser.exit(1, "助手初始化失败，请检查 MongoDB 副本集、权限和迁移版本。\n")
-    print("Assistant schema ready (version 1).")
+    print("Assistant schema ready (version 2).")
 
 
 if __name__ == "__main__":

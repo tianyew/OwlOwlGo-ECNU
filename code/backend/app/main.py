@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Thread
 from time import perf_counter
 from uuid import uuid4
 
@@ -41,7 +42,7 @@ from app.db.repositories.questions import QuestionRepository
 from app.db.schema import check_schema as check_mongo_schema
 from app.db.session import database_engine
 from app.db.vector_index import check_vector_index
-from app.domain.intervention.content import SamplePracticeContent
+from app.domain.intervention.content import CurriculumPracticeContent
 from app.integrations.embedding.client import CompatibleEmbedder
 from app.integrations.llm.companion import CompanionModel
 from app.integrations.llm.deepseek import DeepSeekClient
@@ -49,8 +50,9 @@ from app.services.agents.assessment import AssessmentAgent
 from app.services.agents.dispatcher import AgentDispatcher
 from app.services.agents.pretest import WritingFeedbackAgent
 from app.services.companion import CompanionService
-from app.services.companion_context import guard_learning
+from app.services.companion_context import guard_learning, learner_context
 from app.services.companion_errors import CompanionError
+from app.services.companion_memory import CompanionMemory, MemoryPolicy
 from app.services.retrieval import IngestionService, RetrievalService
 
 logger = logging.getLogger(__name__)
@@ -156,6 +158,8 @@ def _configure_content(application, mongo_db, client):
 def _application_lifespan(backend, mongo_db, engine, client):
     @asynccontextmanager
     async def lifespan(app):
+        stop = Event()
+        worker = None
         try:
             if mongo_db is not None:
                 check_mongo_schema(mongo_db)
@@ -166,11 +170,20 @@ def _application_lifespan(backend, mongo_db, engine, client):
             if backend != "json":
                 seed_demo_account(app)
             logger.info("application_started")
+            if isinstance(app.state.companion.repo, MongoCompanionRepository):
+                worker = Thread(target=app.state.companion.memory.run_worker, args=(stop,),
+                                name="assistant-summary-worker", daemon=True)
+                worker.start()
             yield
         except Exception:
             logger.exception("application_lifespan_failed")
             raise
         finally:
+            stop.set()
+            if worker is not None:
+                # Joining a bounded database operation must not block the event loop.
+                from asyncio import to_thread
+                await to_thread(worker.join)
             if engine is not None:
                 engine.dispose()
             if client is not None:
@@ -195,10 +208,23 @@ def _configure_assistant(
         )
     application.state.companion = CompanionService(
         assistant_repository,
-        companion_content if companion_content is not None else SamplePracticeContent(),
+        companion_content if companion_content is not None else CurriculumPracticeContent(),
         companion_model if companion_model is not None else CompanionModel(settings),
         lambda user_id: guard_learning(application.state.learning, user_id),
         retrieval=application.state.retrieval,
+        memory=CompanionMemory(
+            assistant_repository,
+            lambda user_id, question: learner_context(
+                application.state.learning, application.state.preferences, user_id, question,
+            ),
+            MemoryPolicy(
+                recent_rounds=settings.companion_recent_rounds,
+                max_input_tokens=settings.companion_context_tokens,
+                summary_tokens=settings.companion_summary_tokens,
+                retention_days=settings.companion_memory_days,
+                worker_seconds=settings.companion_memory_worker_seconds,
+            ),
+        ),
     )
 
 

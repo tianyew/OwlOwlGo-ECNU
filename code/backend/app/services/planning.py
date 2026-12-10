@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from app.integrations.llm.deepseek import AnalysisUnavailable, DeepSeekClient
 from app.schemas.plans import AcceptRequest, ExplanationRequest, ProposalRequest
 
 TOPICS = {topic["id"]: topic["title"] for topic in CATALOG["topics"]}
+logger = logging.getLogger(__name__)
 
 
 def current_diagnosis(record: dict) -> dict | None:
@@ -146,20 +148,22 @@ def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings)
     diagnosis = current_diagnosis(record)
     fingerprint = hashlib.sha256(
         json.dumps(
-            {"plan": plan["source_versions"], "units": [u["unit_id"] for u in plan["units"]]},
+            {"plan": plan["source_versions"], "units": plan["units"],
+             "diff": plan.get("diff") or [], "diagnosis": diagnosis,
+             "prompt_version": PROMPT_VERSION, "model": settings.deepseek_model},
             sort_keys=True,
         ).encode()
     ).hexdigest()
     stored = plan.get("explanation")
-    if stored and plan.get("explanation_request_id") == body.request_id:
-        return {**stored, "plan_id": plan_id, "input_fingerprint": fingerprint}
-    if stored and plan.get("explanation_fingerprint") == fingerprint:
+    if (stored and plan.get("explanation_fingerprint") == fingerprint
+            and (stored.get("source") == "ai"
+                 or plan.get("explanation_request_id") == body.request_id)):
         return {**stored, "plan_id": plan_id, "input_fingerprint": fingerprint}
 
     fallback = rule_explanation(plan, diagnosis)
     try:
         raw = DeepSeekClient(settings).complete(
-            explanation_prompt(),
+            explanation_prompt(plan, diagnosis),
             {
                 "goal": plan["goal"],
                 "daily_minutes": plan["daily_minutes"],
@@ -167,15 +171,18 @@ def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings)
                 "units": plan["units"],
                 "diff": plan.get("diff") or [],
             },
-            max_tokens=700,
+            max_tokens=1500,
         )
         parsed = parse_model_explanation(raw, plan, diagnosis)
         parsed["model"] = settings.deepseek_model
         parsed["generated_at"] = datetime.now(UTC).isoformat()
         explanation = parsed
-    except (AnalysisUnavailable, ValueError, json.JSONDecodeError, TypeError, KeyError):
+    except (AnalysisUnavailable, ValueError, json.JSONDecodeError, TypeError, KeyError) as exc:
+        reason = exc.reason if isinstance(exc, AnalysisUnavailable) else "invalid_generation"
+        fallback["failure_reason"] = reason
         fallback["generated_at"] = datetime.now(UTC).isoformat()
         explanation = fallback
+        logger.warning("plan_explanation_fallback reason=%s", reason)
     app.state.plans.save_explanation(plan_id, explanation, body.request_id, fingerprint)
     return {
         **explanation,

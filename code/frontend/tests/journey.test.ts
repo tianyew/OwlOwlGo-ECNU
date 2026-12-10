@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp, type App } from 'vue';
 import LearningJourney from '../src/features/assessment/LearningJourney.vue';
 import { learningApi } from '../src/shared/api/learning';
+import { planApi } from '../src/shared/api/planning';
 import { installLearning, withAssessment, topics, settle, click, answerQuiz } from './learning-fixtures';
 let app: App;
 let host: HTMLDivElement;
@@ -86,4 +87,40 @@ it('keeps the accepted plan until the learner confirms a new arrangement', async
   expect(store.saved.state.topic).toBe('travel');
   await click(host, '取消');
   expect(host.textContent).toContain(topics[0].units[0].title);
+});
+
+it('explains a failed AI request and retries with a fresh request ID', async () => {
+  withAssessment(store.saved, 'travel'); store.saved.state.onboarding_complete = true;
+  vi.mocked(planApi.explain).mockResolvedValueOnce({
+    status: 'fallback', source: 'rule', summary: '规则安排依然有效。', failure_reason: 'invalid_generation',
+    unit_reasons: [], change_reasons: [], model: null, prompt_version: 'plan-explain-v2',
+  });
+  app = createApp(LearningJourney, { userId: 'tester' }); app.mount(host); await settle();
+  await click(host.querySelector('.workspace-nav') as HTMLElement, '学习方向');
+  await click(host, '生成安排');
+  expect(host.textContent).toContain('未通过内容或引用校验');
+  expect(planApi.explain).toHaveBeenCalledOnce();
+  vi.mocked(planApi.explain).mockResolvedValueOnce({
+    status: 'ready', source: 'ai', summary: '先介绍自己，再逐步练习生活场景。',
+    unit_reasons: [], change_reasons: [], model: 'test-model', prompt_version: 'plan-explain-v2',
+  });
+  await click(host, '重新生成 AI 说明');
+  expect(host.textContent).toContain('AI 生成说明');
+  expect(host.textContent).toContain('先介绍自己');
+  const calls = vi.mocked(planApi.explain).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1][0]).toBe(calls[0][0]); expect(calls[1][1]).not.toBe(calls[0][1]);
+  expect(planApi.accept).not.toHaveBeenCalled();
+});
+
+it('shows a retry action when the explanation request itself fails', async () => {
+  withAssessment(store.saved, 'travel'); store.saved.state.onboarding_complete = true;
+  vi.mocked(planApi.explain).mockRejectedValueOnce(new Error('请求未确认'));
+  app = createApp(LearningJourney, { userId: 'tester' }); app.mount(host); await settle();
+  await click(host.querySelector('.workspace-nav') as HTMLElement, '学习方向');
+  await click(host, '生成安排');
+  expect(host.textContent).toContain('请求未确认');
+  await click(host, '重试说明请求');
+  expect(planApi.explain).toHaveBeenCalledTimes(2);
+  expect(host.textContent).not.toContain('请求未确认');
 });

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.db.companion_schema import initialize_schema
 from app.db.repositories.companion import MongoCompanionRepository
-from app.domain.intervention.content import SamplePracticeContent
+from app.domain.intervention.content import CurriculumPracticeContent
 from app.integrations.llm.companion import GenerationUnavailable
 from app.main import create_app
 from app.services.companion import CompanionService, identity, now
@@ -36,18 +36,25 @@ class MemoryUnitOfWork:
             None,
         )
 
-    def find(self, name, query, *, limit=50):
+    def find(self, name, query, *, limit=50, oldest=False):
         rows = [
             deepcopy(v)
             for v in self.rows.get(name, {}).values()
             if all(v.get(k) == value for k, value in query.items())
         ]
-        return sorted(rows, key=lambda v: (v.get("created_at", now()), v["_id"]), reverse=True)[
+        return sorted(rows, key=lambda v: (v.get("created_at", now()), v["_id"]),
+                      reverse=not oldest)[
             :limit
         ]
 
     def put(self, name, value):
         self.rows.setdefault(name, {})[value["_id"]] = deepcopy(value)
+
+    def remove(self, name, query):
+        self.rows[name] = {
+            key: value for key, value in self.rows.get(name, {}).items()
+            if not all(value.get(k) == expected for k, expected in query.items())
+        }
 
 
 class MemoryRepository:
@@ -539,7 +546,7 @@ def test_real_mongo_replay_restart_isolation_and_rollback(mongo_database, monkey
     initialize_schema(db)
     model = Model()
     service = CompanionService(
-        MongoCompanionRepository(db), SamplePracticeContent(), model, lambda user: None
+        MongoCompanionRepository(db), CurriculumPracticeContent(), model, lambda user: None
     )
     user, other = str(uuid4()), str(uuid4())
     request = {"request_id": str(uuid4()), "unit_id": "travel-0", "content_version": 1}
@@ -552,7 +559,7 @@ def test_real_mongo_replay_restart_isolation_and_rollback(mongo_database, monkey
     assert len(model.calls) == 1
     service.preferences(user, {"version": 0, "proactive_hints": True})
     restarted = CompanionService(
-        MongoCompanionRepository(db), SamplePracticeContent(), Model(), lambda user: None
+        MongoCompanionRepository(db), CurriculumPracticeContent(), Model(), lambda user: None
     )
     assert (
         restarted.read(user, session["session_id"])["question_states"]

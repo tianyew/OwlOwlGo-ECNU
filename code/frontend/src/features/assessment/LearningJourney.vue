@@ -103,6 +103,8 @@ const previewing = ref(false);
 const planBusy = ref(false);
 const planError = ref('');
 const explanationBusy = ref(false);
+const explanationError = ref('');
+let explanationGeneration = 0;
 const blocked = computed(() => progressBlocked.value || planBusy.value || prefBusy.value);
 const heading = ref<HTMLElement>();
 const workspace = ref<HTMLElement>();
@@ -248,12 +250,31 @@ async function generateArrangement() {
   } finally { planBusy.value = false; }
 }
 async function loadExplanation(planId: string) {
+  const stamp = ++explanationGeneration;
   explanationBusy.value = true;
+  explanationError.value = '';
   try {
     const explanation = await planApi.explain(planId, newRequestId());
-    if (candidate.value?.plan_id === planId) candidate.value = { ...candidate.value, explanation };
-  } catch { /* rule copy is optional */ }
-  finally { explanationBusy.value = false; }
+    if (stamp === explanationGeneration && candidate.value?.plan_id === planId) {
+      candidate.value = { ...candidate.value, explanation };
+    }
+  } catch (reason) {
+    if (stamp === explanationGeneration && candidate.value?.plan_id === planId) {
+      explanationError.value = reason instanceof Error ? reason.message : '本次说明请求未完成，请重试。';
+    }
+  } finally { if (stamp === explanationGeneration) explanationBusy.value = false; }
+}
+function explanationFailure(reason?: string) {
+  const messages: Record<string, string> = {
+    not_configured: '学习规划的 AI 模型尚未配置。',
+    timeout: '本次 AI 说明请求超时，可以重试。',
+    rate_limited: 'AI 服务请求过于频繁，请稍后重试。',
+    incomplete_response: 'AI 返回的说明未生成完整，可以重试。',
+    invalid_response: 'AI 服务返回格式异常，可以重试。',
+    invalid_generation: 'AI 说明未通过内容或引用校验，可以重试。',
+    provider_unavailable: 'AI 服务暂时无法完成请求，可以稍后重试。',
+  };
+  return messages[reason ?? ''] ?? '这次未生成 AI 说明，可以重试；下方规则说明可供参考。';
 }
 async function acceptCandidate() {
   if (!candidate.value || blocked.value) return;
@@ -393,18 +414,22 @@ function finishSetup() { state.value.onboarding_complete = true; goHome(); }
           <p>方向：{{ choices.find(topic => topic.id === candidate?.topic_id)?.title }} · 目标：{{ candidate?.goal }} · 每天 {{ candidate?.daily_minutes }} 分钟</p>
           <p v-if="explanationBusy">正在生成说明…</p>
           <article v-if="candidate.explanation" class="plan-explanation">
-            <strong>{{ candidate.explanation.source === 'ai' ? 'AI 生成说明' : 'AI 说明暂不可用，以下为规则说明' }}</strong>
+            <strong>{{ candidate.explanation.source === 'ai' ? 'AI 生成说明' : '规则说明' }}</strong>
+            <p v-if="candidate.explanation.source === 'rule'">{{ explanationFailure(candidate.explanation.failure_reason) }}</p>
             <p>{{ candidate.explanation.summary }}</p>
+            <button v-if="candidate.explanation.source === 'rule'" class="secondary" :disabled="explanationBusy || blocked" @click="loadExplanation(candidate.plan_id)">重新生成 AI 说明</button>
           </article>
+          <p v-if="explanationError" class="account-error" role="alert">{{ explanationError }}</p>
+          <button v-if="explanationError && !candidate.explanation" class="secondary" :disabled="explanationBusy || blocked" @click="loadExplanation(candidate.plan_id)">重试说明请求</button>
           <ol class="plan-days">
             <li v-for="day in candidate.days" :key="day.day_index">第 {{ day.day_index }} 天 · {{ day.total_minutes }} 分钟
               <span v-for="unitId in day.unit_ids" :key="unitId">{{ candidate?.units.find(unit => unit.unit_id === unitId)?.title }}（{{ candidate?.units.find(unit => unit.unit_id === unitId)?.duration_minutes }} 分钟）</span>
             </li>
           </ol>
-          <div class="question-actions">
-            <button class="secondary" :disabled="blocked" @click="returnToTopics">返回修改</button>
-            <button class="secondary" :disabled="blocked" @click="cancelCandidate">取消</button>
+          <div class="question-actions plan-actions" role="group" aria-label="候选学习安排操作">
             <button class="primary" :disabled="blocked" @click="acceptCandidate">接受计划</button>
+            <button class="secondary" :disabled="blocked" @click="returnToTopics">返回修改</button>
+            <button class="plan-cancel" :disabled="blocked" @click="cancelCandidate">取消</button>
           </div>
         </template>
         <template v-else-if="state.stage === 'topics'"><p>选择一个感兴趣的方向，以语言学习为主线。点选卡片不会替换已生效的计划。</p><p v-if="plan" class="muted">当前生效方向：{{ plan.title }}</p><fieldset class="topic-grid"><legend class="sr-only">学习方向</legend><label v-for="topic in choices" :key="topic.id" :data-topic="topic.id" class="topic-card" :class="{ selected: topicDraft === topic.id, current: plan?.id === topic.id }"><input v-model="topicDraft" type="radio" name="topic" :value="topic.id"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><strong>{{ topic.title }}</strong><p>{{ topic.description }}</p><span class="topic-card-meta">{{ topic.units.length }} 个单元 <span>{{ topicDraft === topic.id ? '✓ 已选择' : plan?.id === topic.id ? '当前计划' : '' }}</span></span></label></fieldset>

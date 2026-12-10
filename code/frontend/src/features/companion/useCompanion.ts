@@ -6,6 +6,7 @@ import { AuthError } from '../../shared/api/auth';
 const labels: Record<PracticeEventBody['action'], string> = {
   hint: '给我提示', explain: '完整讲解', example: '换个例句', scenario: '情境练习',
   chat: '提问', answer: '确认选择', select_question: '切换练习题', pause: '暂停练习',
+  new_topic: '开始新话题',
 };
 export function useCompanion(context: Ref<CompanionContext>, open: Ref<boolean>) {
   const session = ref<AssistantSession | null>(null);
@@ -23,15 +24,17 @@ export function useCompanion(context: Ref<CompanionContext>, open: Ref<boolean>)
   let startRequest = crypto.randomUUID();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
-  const allowed = computed(() => context.value.signedIn && !context.value.formal && context.value.unitId === 'travel-0');
+  const allowed = computed(() => context.value.signedIn && !context.value.formal && Boolean(context.value.unitId));
   const blockedReason = computed(() => !context.value.signedIn ? '请先登录，再使用小鸮。'
     : context.value.formal ? '正式测验中暂不提供解题帮助，请独立完成作答。'
-    : context.value.unitId !== 'travel-0' ? '当前先开放旅游首单元。进入该课程后，可以向小鸮提问。' : '');
+    : !context.value.unitId ? '进入任一课程单元后，可以向小鸮提问。' : '');
   const question = computed(() => session.value?.questions.find(q => q.id === session.value?.current_question_id));
   const questionState = computed(() => question.value ? session.value?.question_states[question.value.id] : undefined);
   const waiting = computed(() => busy.value || Boolean(session.value?.pending_event) || Boolean(pending.value && !retryableFailure.value));
   const messages = computed(() => (session.value?.events ?? [])
-    .filter(e => e.question_id === session.value?.current_question_id && e.status === 'succeeded' && e.feedback)
+    .filter(e => e.question_id === session.value?.current_question_id
+      && (e.context_segment ?? 0) === (session.value?.context_segment ?? 0)
+      && e.status === 'succeeded' && e.feedback)
     .map(e => ({ id: e.event_id, question: e.message || labels[e.action], feedback: e.feedback! })));
 
   function valid(stamp: number) { return !disposed && stamp === generation; }

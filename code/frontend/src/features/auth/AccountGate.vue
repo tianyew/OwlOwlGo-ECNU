@@ -136,9 +136,11 @@ function guest() {
     <div class="account-bar">
       <span v-if="user">你好，<strong>{{ user.display_name }}</strong> <small>@{{ user.username }}</small></span>
       <span v-else>游客体验</span>
-      <button v-if="user && canImport" class="secondary" :disabled="busy" @click="showBank = !showBank">{{ showBank ? '返回学习' : '题库管理' }}</button>
-      <button v-if="user" class="secondary" :disabled="busy || learningBusy" @click="logout">{{ busy ? '正在退出…' : '退出登录' }}</button>
-      <button v-else-if="!showForm" class="secondary" @click="showForm = true; error = ''">登录 / 注册</button>
+      <div v-if="user || !showForm" class="account-actions" role="group" aria-label="账号操作">
+        <button v-if="user && canImport" class="secondary" :disabled="busy" @click="showBank = !showBank">{{ showBank ? '返回学习' : '题库管理' }}</button>
+        <button v-if="user" class="secondary" :disabled="busy || learningBusy" @click="logout">{{ busy ? '正在退出…' : '退出登录' }}</button>
+        <button v-else-if="!showForm" class="secondary" @click="showForm = true; error = ''">登录 / 注册</button>
+      </div>
     </div>
     <p v-if="error" class="account-error" role="alert">{{ error }} <button v-if="!user && !busy" class="secondary" @click="restoreSession">重新检查登录状态</button></p>
     <div v-if="showForm" class="account-layout">
