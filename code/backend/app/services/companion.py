@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from app.domain.intervention.guardrails import blocked_chat, contains_credential
 from app.integrations.llm.companion import GenerationUnavailable
 from app.services.companion_errors import fail
 
@@ -100,6 +101,8 @@ def _feedback_text(value, action):
         text += "\n角色：" + "、".join(value["roles"])
     if len(text) > 6000:
         raise ValueError("Oversized content")
+    if contains_credential(text):
+        raise ValueError("Credential-like output")
     return text
 
 
@@ -454,6 +457,8 @@ class CompanionService:
 
     def event(self, user_id, session_id, body):
         context = self.guard(user_id)
+        if body["action"] == "chat" and blocked_chat(body["message"]):
+            fail(422, "chat_guardrail", "请移除敏感信息，并围绕当前汉语课程提问。")
         event_key = identity(user_id, body["event_id"])
         token = str(uuid4())
 
