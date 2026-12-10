@@ -103,7 +103,7 @@ afterEach(() => { app?.unmount(); host?.remove(); vi.restoreAllMocks(); vi.unstu
 
 it('opens on request, restores without generation, and restores focus on Escape', async () => {
   await mount(); expect(dialog()).toBeNull(); await open();
-  expect(dialog().textContent).toContain('不计正式成绩');
+  expect(dialog().textContent).toContain('本课重点');
   expect(companionApi.current).toHaveBeenCalledOnce();
   expect(companionApi.start).not.toHaveBeenCalled(); expect(companionApi.event).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(editor());
@@ -329,6 +329,7 @@ it('starts a new topic without lowering the current help level', async () => {
   expect(dialog().querySelectorAll('.companion-message-assistant')).toHaveLength(1);
   await click(dialog(), '开始新话题');
   expect(dialog().querySelectorAll('.companion-message-assistant')).toHaveLength(0);
+  expect(dialog().querySelector('.companion-practice')).toBeNull();
   expect(stored!.question_states['sample-one'].hint_level).toBe(4);
   await click(dialog(), '换个例句');
   expect(dialog().querySelectorAll('.companion-message-assistant')).toHaveLength(1);
@@ -454,4 +455,20 @@ it('keeps hiding and restoring functional when local storage is blocked', async 
   expect(launcher()).toBeNull();
   (floating().querySelector('[aria-label="显示 AI 伴学"]') as HTMLButtonElement).click(); await settle();
   expect(launcher()).not.toBeNull();
+});
+
+it('shows lesson focus separately from free conversation and omits the exercise level on chat', async () => {
+  vi.mocked(companionApi.event).mockImplementation(async (_, body) => {
+    const value = result(body);
+    value.feedback!.text = '可以先平复情绪，再真诚地说一句对不起。';
+    value.session.events.at(-1)!.feedback = value.feedback;
+    stored = value.session;
+    return value;
+  });
+  await mount(); await open(); await type('跟同学吵架了，该怎么道歉？');
+  dialog().querySelector('.companion-composer')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  expect(dialog().textContent).toContain('本课重点：询问地点');
+  expect(dialog().textContent).toContain('先平复情绪');
+  expect(dialog().querySelector('.companion-message-assistant .companion-message-author')?.textContent).not.toContain('帮助级别');
 });

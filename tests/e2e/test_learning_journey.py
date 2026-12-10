@@ -132,10 +132,19 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             "patch('app.services.lessons.DeepSeekClient.complete', complete).start()\n"
             "class RagModel(Model):\n"
             "    def complete(self, prompt, evidence):\n"
+            "        value = super().complete(prompt, evidence)\n"
+            "        if evidence['message'] == '和同学吵架后应该怎么道歉？':\n"
+            "            return {**value, 'knowledge_points': [], 'source_ids': [], "
+            "'text': '可以先冷静下来，再说：刚才我说话太冲了，对不起。我愿意听听你的想法。'}\n"
+            "        if evidence['message'] == '把刚才的道歉改成一条短信':\n"
+            "            assert any('对不起' in h['assistant_reply'] "
+            "for h in evidence['context']['recent_dialogue'])\n"
+            "            return {**value, 'knowledge_points': [], 'source_ids': [], "
+            "'text': '刚才我语气不好，对不起，等你愿意时我们再聊聊。'}\n"
             "        if evidence['message'] == '把刚才那个例句再解释一下':\n"
             "            assert evidence['context']['recent_dialogue']\n"
             "            assert evidence['context']['teaching_preferences']['explanation_language'] == 'en'\n"
-            "        return {**super().complete(prompt, evidence), 'source_ids': "
+            "        return {**value, 'source_ids': "
             "[hit['chunk_id'] for hit in evidence['retrieved_materials']]}\n"
             "app = create_app(companion_repository=MemoryRepository(), companion_model=RagModel())\n"
             "from unittest.mock import Mock\n"
@@ -247,6 +256,17 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             assistant.get_by_label("向小鸮提问").fill("把刚才那个例句再解释一下")
             assistant.get_by_role("button", name="发送提问", exact=True).click()
             expect(assistant.locator(".companion-message-assistant")).to_have_count(3)
+            assistant.get_by_label("向小鸮提问").fill("和同学吵架后应该怎么道歉？")
+            assistant.get_by_role("button", name="发送提问", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(4)
+            expect(assistant.locator(".companion-message-assistant").last).to_contain_text("我愿意听听你的想法")
+            expect(assistant.locator(".companion-message-assistant").last.locator(
+                ".companion-message-author")).not_to_contain_text("帮助级别")
+            expect(assistant.locator(".companion-notice")).to_contain_text("本课重点")
+            assistant.get_by_label("向小鸮提问").fill("把刚才的道歉改成一条短信")
+            assistant.get_by_role("button", name="发送提问", exact=True).click()
+            expect(assistant.locator(".companion-message-assistant")).to_have_count(5)
+            expect(assistant.locator(".companion-message-assistant").last).to_contain_text("等你愿意时")
             assistant.get_by_role("button", name="开始新话题", exact=True).click()
             expect(assistant.locator(".companion-message-assistant")).to_have_count(0)
             memory.get_by_role("button", name="清除伴学记忆", exact=True).click()

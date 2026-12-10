@@ -57,12 +57,12 @@ watch(busy, async value => {
         <div class="companion-context"><AppIcon name="book" /><span>{{ context.label }}</span></div>
         <div v-if="!allowed" class="companion-notice" role="status">{{ blockedReason }}</div>
         <template v-else>
-          <div class="companion-notice">{{ session?.sample !== false ? '本课示例独立练习' : '独立练习' }} · 不计正式成绩</div>
+          <div class="companion-notice"><strong>本课重点</strong>：{{ session?.lesson.goal || context.lesson?.goal || '可以随时回到本课继续学习' }}</div>
           <label class="companion-preferences"><input type="checkbox" :checked="preferences.proactive_hints" :disabled="!preferencesReady || savingPreferences" @change="togglePreferences" />允许主动提示 <small>连续答错时只邀请求助</small></label>
         </template>
         <div class="companion-transcript">
           <CompanionMemorySettings v-if="allowed" :key="context.key" :disabled="waiting" @changed="reload" />
-          <p v-if="allowed && !messages.length">可以问问本课句型，或进入独立练习，请小鸮逐步提示。</p>
+          <p v-if="allowed && !messages.length">可以聊中文、日常生活或其他问题，也能一起练习本课内容。</p>
           <section v-if="allowed && practice && question && session" class="companion-practice" aria-label="独立练习">
             <h3>独立练习 <small>不计正式成绩</small></h3>
             <nav class="companion-question-map" aria-label="练习题目"><button v-for="(item, index) in session.questions" :key="item.id" type="button" :aria-current="item.id === question.id ? 'step' : undefined" :disabled="waiting" @click="act('select_question', '', item.id)">{{ index + 1 }}</button></nav>
@@ -75,14 +75,14 @@ watch(busy, async value => {
           <div class="companion-messages" role="log" aria-label="伴学对话" aria-live="polite" tabindex="0">
             <template v-for="message in messages" :key="message.id">
               <article class="companion-message companion-message-user"><span class="companion-message-author">你</span><p>{{ message.question }}</p></article>
-              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }} · 帮助级别 {{ message.feedback.level }}</span><p>{{ message.feedback.text }}</p>
+              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }}<template v-if="message.feedback.content_kind !== 'chat'"> · 帮助级别 {{ message.feedback.level }}</template></span><p>{{ message.feedback.text }}</p>
                 <details v-if="message.feedback.retrieval?.status === 'used' && message.feedback.retrieval.sources.length" class="companion-sources">
                   <summary>参考资料 · {{ message.feedback.retrieval.sources.length }} 条</summary>
                   <ul><li v-for="source in message.feedback.retrieval.sources" :key="source.chunk_id"><strong>{{ source.title }}</strong><br>{{ source.source }} · 第 {{ source.content_version }} 版</li></ul>
                 </details>
-                <small v-else-if="message.feedback.retrieval?.status === 'empty'" class="companion-rag-note">知识库暂无匹配资料，本次依据当前课程回答。</small>
-                <small v-else-if="message.feedback.retrieval?.status === 'unavailable'" class="companion-rag-note">知识库暂不可用，本次依据当前课程回答。</small>
-                <small v-else-if="message.feedback.retrieval?.status === 'filtered'" class="companion-rag-note">本次依据适合当前帮助级别的课程内容回答。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'empty'" class="companion-rag-note">知识库暂无匹配资料，本次未使用知识库资料。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'unavailable'" class="companion-rag-note">知识库暂不可用，本次未使用知识库资料。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'filtered'" class="companion-rag-note">本次未使用知识库资料。</small>
               </article>
             </template>
           </div>
@@ -99,7 +99,7 @@ watch(busy, async value => {
             <button type="button" :disabled="waiting" @click="act('example')">换个例句</button>
             <button type="button" :disabled="waiting" @click="act('scenario')">情境练习</button>
           </div>
-          <form class="companion-composer" @submit.prevent="send"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="1000" rows="2" placeholder="问问本课的词语或句型…" :disabled="waiting" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim() || waiting" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
+          <form class="companion-composer" @submit.prevent="send"><label class="sr-only" for="companion-question-input">向小鸮提问</label><textarea id="companion-question-input" ref="editor" v-model="input" maxlength="1000" rows="2" placeholder="聊聊你的问题，或问问本课内容…" :disabled="waiting" @keydown="keydown"></textarea><button type="submit" class="companion-send" :disabled="!input.trim() || waiting" aria-label="发送提问"><AppIcon name="arrow" /></button></form>
           <div class="companion-footer"><span>练习记录自动保存 · {{ input.length }}/1000</span></div>
         </div>
       </section>

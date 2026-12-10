@@ -115,7 +115,8 @@ export function useCompanion(context: Ref<CompanionContext>, open: Ref<boolean>)
       accept(result.session);
       if (!result.pending) {
         pending.value = null; input.value = '';
-        if (operation.body.action === 'pause') { practice.value = false; startRequest = crypto.randomUUID(); }
+        if (operation.body.action === 'pause' || operation.body.action === 'new_topic') practice.value = false;
+        if (operation.body.action === 'pause') startRequest = crypto.randomUUID();
       }
       schedulePoll(stamp);
     } catch (reason) {

@@ -118,6 +118,8 @@ def test_epoch_change_and_unsafe_history_are_not_recalled(assistant):
 def test_historical_answer_and_personal_credentials_are_filtered(assistant):
     client, _, store, model, _ = assistant
     session = exchange(client, start(client).json())
+    # Protect real exercise work, rather than treating every free chat as a quiz.
+    session = event(client, session, "answer", selected_index=0).json()["session"]
     stored = next(iter(store.rows["companion_events"].values()))
     stored["feedback"]["text"] = "请问，图书馆在哪儿？"
     session = exchange(client, session)
