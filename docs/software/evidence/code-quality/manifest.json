@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "2abcd7301ca30e832dcc1f8dd6cc5edbaee02ba2",
+  "after": "uncommitted working tree; production diff in refactoring.patch",
+  "tools": {
+    "Python": "3.12.16",
+    "Ruff": "0.17.3",
+    "Pylint": "4.1.5",
+    "pytest": "8.4.2",
+    "Node": "26.10.0",
+    "ESLint": "9.39.5",
+    "Vitest": "2.1.9",
+    "Vite": "5.4.21"
+  },
+  "scope": {
+    "ruff": "code/backend/app + tests",
+    "complexity": "91 Python files in code/backend/app",
+    "duplication": "same 91 Python files; min-similarity-lines=6, ignore comments/docstrings/imports",
+    "excluded": "frontend duplication/security scans, coverage and real DB integrations"
+  },
+  "metrics": {
+    "before": {
+      "ruff_findings": 0,
+      "bug_pattern_F_findings": 0,
+      "C901_findings": 7,
+      "max_complexity": 29,
+      "duplicate_percent": 0.0
+    },
+    "after": {
+      "ruff_findings": 0,
+      "bug_pattern_F_findings": 0,
+      "C901_findings": 2,
+      "max_complexity": 11,
+      "duplicate_percent": 0.0
+    }
+  },
+  "target_complexities": [
+    [
+      "R1",
+      "题目导入校验",
+      "_check_row",
+      29,
+      5
+    ],
+    [
+      "R2",
+      "应用工厂",
+      "create_app",
+      25,
+      8
+    ],
+    [
+      "R3",
+      "助手事件编排",
+      "event",
+      24,
+      8
+    ],
+    [
+      "R4",
+      "助手事务准备",
+      "prepare → _prepare_event",
+      16,
+      7
+    ],
+    [
+      "R5",
+      "学习状态校验",
+      "LearningState.consistent",
+      13,
+      4
+    ]
+  ],
+  "production_hashes": {
+    "code/backend/app/domain/content/import_validation.py": {
+      "before_sha256": "4bf4988c27d25c2bfdd2188baee10a148562d0b12ad53a8398de7be8ccbd7f6e",
+      "after_sha256": "58d3148a51958f119ebe02734ac5745933531f46ecc77686507e682ac229374a"
+    },
+    "code/backend/app/main.py": {
+      "before_sha256": "bbfbf3d2bcdb0e0651b6edb4b92b461683596ede074481baa5aed4f108ef0e18",
+      "after_sha256": "eb3a94da62e4db9fe8cd0ecc015fc6fb8e445067a2aac257126e3eb86fc793c3"
+    },
+    "code/backend/app/services/companion.py": {
+      "before_sha256": "2a407f4a97e904286ac89c2232ad16d6e9ae9df519bb29b0dfa713566211c652",
+      "after_sha256": "5bc82c3bf8b11f2b5046c6e41d6d63ef5d3d70e307c966c06abf349658b4411d"
+    },
+    "code/backend/app/schemas/learning.py": {
+      "before_sha256": "441eb61ba0a89b040726ae0771bd0c5e169a4326df81aac64e1ed10889d59cef",
+      "after_sha256": "430fa148f084432ffbc893bd8815837000653bf93cad5df1e71f9ce87bd437d4"
+    }
+  },
+  "results": {
+    "pytest_before": "165 passed, 14 skipped",
+    "pytest_after": "165 passed, 14 skipped",
+    "frontend_tests": "61 passed",
+    "frontend_build": "passed",
+    "eslint_exit": 2
+  },
+  "scan_exit_codes": {
+    "ruff_before": 0,
+    "ruff_after": 0,
+    "C901_before": 1,
+    "C901_after": 1,
+    "all_complexities_before": 1,
+    "all_complexities_after": 1,
+    "pylint_duplication_before": 0,
+    "pylint_duplication_after": 0,
+    "pytest_before": 0,
+    "pytest_after": 0,
+    "frontend_tests": 0,
+    "frontend_build": 0,
+    "eslint_before": 2
+  }
+}

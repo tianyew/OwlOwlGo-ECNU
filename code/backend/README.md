@@ -1,6 +1,6 @@
 # Backend
 
-OwlOwlGo 后端使用 FastAPI、Pydantic；账号已支持 PyMongo 与 MongoDB 副本集。注册、会话替换与多键限流使用事务。RAG 仍使用 PostgreSQL/pgvector，学习进度仍为 JSON，整体数据库迁移尚未完成。PostgreSQL账号仓储与建表工具已删除，JSON账号适配保留作测试与导入兼容；旧PostgreSQL账号仅支持只读导入。
+OwlOwlGo 后端使用 FastAPI、Pydantic；账号已支持 PyMongo 与 MongoDB 副本集。注册、会话替换与多键限流使用事务。学习状态、正式作答、前测历史、内容、计划、伴学和 RAG 已接入 MongoDB；RAG 使用真实 Vector Search。历史数据不会随代码自动导入，切换步骤与验收边界见[迁移运行说明](../../docs/software/mongodb-migration-runbook.md)。PostgreSQL账号仓储与建表工具已删除，JSON账号适配保留作测试与导入兼容；旧PostgreSQL账号仅支持只读导入。
 
 注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。MongoDB 启动、配置、导入和测试入口见[账号说明](../../docs/software/accounts.md)；RAG操作见[PostgreSQL RAG说明](../../docs/software/current-storage-runtime.md)。真实 MongoDB 测试需指定 `OWL_TEST_MONGODB_URI`，使用 `pytest --mongo` 可强制要求测试环境。
 
@@ -57,6 +57,6 @@ logger.info("assessment_completed")
 
 ## RAG 教学知识检索
 
-已实现独立的入库/检索服务和OpenAI兼容Embedding适配器；目标改为MongoDB Vector Search，旧知识仓储待替换。默认关闭，需显式初始化和配置。HTTP 提供 `POST /api/v1/knowledge/search` 检索及 `POST /api/v1/knowledge/documents` 入库；入库账号须在 `RAG_INGEST_USER_IDS` 中授权，两者复用登录鉴权。后台同学也可直接调用 `RetrievalService` 或 `IngestionService`。部署、仓储替换与验收方案见 [RAG 指南](../../docs/software/rag.md)。
+已实现独立的入库/检索服务和OpenAI兼容Embedding适配器；默认使用 MongoDB Vector Search；PostgreSQL 适配仅用于显式兼容与迁移对照。默认关闭，需显式初始化和配置。HTTP 提供 `POST /api/v1/knowledge/search` 检索及 `POST /api/v1/knowledge/documents` 入库；入库账号须在 `RAG_INGEST_USER_IDS` 中授权，两者复用登录鉴权。后台同学也可直接调用 `RetrievalService` 或 `IngestionService`。部署、仓储替换与验收方案见 [RAG 指南](../../docs/software/rag.md)。
 
 调用已部署服务请看 [RAG 接口与调用方法](../../docs/software/rag-api.md)，包含完整字段、Cookie 登录、curl/Python/前端示例与错误处理。

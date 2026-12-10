@@ -11,6 +11,7 @@ from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import urlopen
 
+import pytest
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,7 +47,8 @@ def start_server(stack, command, cwd, env, log_path):
     return process
 
 
-def test_registration_pretest_plan_and_unit_completion(tmp_path):
+@pytest.mark.parametrize("generated_lessons", [False, True])
+def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lessons):
     with socket.socket() as api_socket, socket.socket() as web_socket:
         api_socket.bind(("127.0.0.1", 0))
         web_socket.bind(("127.0.0.1", 0))
@@ -65,8 +67,21 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path):
     }
     catalog = json.loads((backend / "app/domain/content/curriculum.json").read_text("utf-8"))
     answers = [q["answer"] for q in catalog["topics"][0]["units"][0]["quiz"]]
+    entrypoint = "app.main:app"
+    if generated_lessons:
+        # A test-only provider fixture; real Vue, HTTP, auth and lesson persistence paths.
+        (tmp_path / "lesson_e2e_app.py").write_text(
+            "import json\nfrom unittest.mock import patch\n"
+            "from app.main import create_app\n"
+            "from tests.integration.test_lessons import lesson_fixture\n"
+            "patch('app.services.lessons.DeepSeekClient.complete', "
+            "return_value=json.dumps(lesson_fixture())).start()\napp = create_app()\n",
+            encoding="utf-8",
+        )
+        env["PYTHONPATH"] = str(tmp_path) + os.pathsep + str(backend)
+        entrypoint = "lesson_e2e_app:app"
     with ExitStack() as stack:
-        api = start_server(stack, [sys.executable, "-m", "uvicorn", "app.main:app",
+        api = start_server(stack, [sys.executable, "-m", "uvicorn", entrypoint,
                            "--host", "127.0.0.1", "--port", str(api_port)], backend, env,
                            tmp_path / "backend.log")
         vite_options = {"server": {"host": "127.0.0.1", "port": web_port, "strictPort": True,
@@ -104,6 +119,16 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path):
         page.get_by_label("每天分钟").fill("30")
         page.get_by_role("button", name="生成安排").press("Enter")
         page.get_by_role("button", name="接受计划").press("Enter")
+        lesson = page.get_by_role("region", name="课程正文")
+        if generated_lessons:
+            expect(lesson).to_contain_text("AI 生成课程")
+            expect(lesson).to_contain_text("根据前测，本课先辨认地点")
+            page.set_viewport_size({"width": 390, "height": 844})
+            lesson.scroll_into_view_if_needed()
+            page.screenshot(path=str(tmp_path / "generated-lesson-mobile.png"))
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        else:
+            expect(lesson).to_contain_text("本课正文生成未成功")
         quiz = page.locator(".practice-quiz")
         expect(quiz.locator(".practice-question")).to_have_count(len(answers))
         for question, answer in zip(quiz.locator(".practice-question").all(), answers, strict=True):
@@ -118,3 +143,5 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path):
         page.reload()
         page.get_by_role("button", name="我的学习", exact=True).click()
         expect(page.get_by_text("本方向已完成 1 / 5 个单元")).to_be_visible()
+        if generated_lessons:
+            expect(page.get_by_role("region", name="课程正文")).to_contain_text("根据前测，本课先辨认地点")

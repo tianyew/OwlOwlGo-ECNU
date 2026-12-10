@@ -18,7 +18,6 @@ from app.core.config import Settings
 from app.core.errors import ApiError, api_error_response
 from app.core.logging import configure_logging, request_route
 from app.core.security import hash_password
-from app.db.mongo import check_schema as check_mongo_schema
 from app.db.mongo import ensure_content_indexes, mongo_client, open_content_db
 from app.db.repositories.accounts import (
     AccountStorageUnavailable,
@@ -32,11 +31,16 @@ from app.db.repositories.companion import (
 from app.db.repositories.content_imports import ImportRepository
 from app.db.repositories.knowledge import PostgresKnowledgeRepository
 from app.db.repositories.learning import JsonLearningRepository
+from app.db.repositories.lessons import LessonRepository
 from app.db.repositories.mongo_accounts import MongoAccountRepository
+from app.db.repositories.mongo_knowledge import MongoKnowledgeRepository
+from app.db.repositories.mongo_learning import MongoLearningRepository
 from app.db.repositories.plans import PlanRepository
 from app.db.repositories.preferences import PreferenceRepository
 from app.db.repositories.questions import QuestionRepository
+from app.db.schema import check_schema as check_mongo_schema
 from app.db.session import database_engine
+from app.db.vector_index import check_vector_index
 from app.domain.intervention.content import SamplePracticeContent
 from app.integrations.embedding.client import CompatibleEmbedder
 from app.integrations.llm.companion import CompanionModel
@@ -63,17 +67,102 @@ def create_app(
     backend = "json" if data_path is not None else settings.owl_account_backend
     if backend == "auto":
         backend = "mongodb" if settings.mongodb_uri.get_secret_value() else "json"
-    if settings.rag_enabled and not url:
-        raise ValueError("RAG_ENABLED requires PostgreSQL DATABASE_URL")
-    engine = database_engine(url) if settings.rag_enabled else None
+    if settings.rag_enabled:
+        if settings.rag_backend == "mongodb" and backend != "mongodb":
+            raise ValueError("RAG_ENABLED requires MongoDB accounts and MONGODB_URI")
+        if settings.rag_backend == "postgres" and not url:
+            raise ValueError("RAG_ENABLED with postgres requires DATABASE_URL")
+    engine = (
+        database_engine(url)
+        if settings.rag_enabled and settings.rag_backend == "postgres" else None
+    )
     client = mongo_client(settings) if backend == "mongodb" else None
     mongo_db = client[settings.mongodb_database] if client is not None else None
 
+    lifespan = _application_lifespan(backend, mongo_db, engine, client)
+
+    application = FastAPI(title="OwlOwlGo API", version="0.1.0", lifespan=lifespan)
+    application.state.settings = settings
+    application.state.account_backend = backend
+    _configure_retrieval(application, engine, mongo_db)
+    _configure_accounts(application, mongo_db, data_path)
+    _configure_content(application, mongo_db, client)
+    _configure_assistant(
+        application, mongo_db, companion_repository, companion_content, companion_model,
+    )
+    application.include_router(router)
+
+    _configure_http(application)
+    _configure_request_logging(application)
+
+    return application
+
+
+def _configure_accounts(application, mongo_db, data_path):
+    settings = application.state.settings
+    if mongo_db is not None:
+        application.state.accounts = MongoAccountRepository(
+            mongo_db, settings.mongodb_timeout_ms / 1000,
+        )
+    else:
+        application.state.accounts = JsonAccountRepository(data_path or settings.owl_account_file)
+    if application.state.account_backend == "json":
+        seed_demo_account(application)
+    application.state.secure_cookies = settings.owl_secure_cookies
+    application.state.learning = (
+        MongoLearningRepository(mongo_db) if mongo_db is not None else JsonLearningRepository(
+            settings.owl_learning_file
+            or (data_path or settings.owl_account_file).with_name("learning.json")
+        )
+    )
+
+
+def _configure_retrieval(application, engine, mongo_db):
+    settings = application.state.settings
+    application.state.retrieval = None
+    application.state.ingestion = None
+    if not settings.rag_enabled:
+        return
+    knowledge_repository = (
+        MongoKnowledgeRepository(mongo_db, settings.rag_vector_index,
+                                 settings.rag_embedding_dimensions,
+                                 settings.rag_publication_timeout)
+        if settings.rag_backend == "mongodb" else PostgresKnowledgeRepository(engine)
+    )
+    embedder = CompatibleEmbedder(settings)
+    application.state.retrieval = RetrievalService(knowledge_repository, embedder)
+    application.state.ingestion = IngestionService(knowledge_repository, embedder)
+
+
+def _configure_content(application, mongo_db, client):
+    if mongo_db is not None:
+        application.state.mongo_client = client
+        content_db = mongo_db
+    else:
+        content_client, content_db = open_content_db(None)
+        ensure_content_indexes(content_db)
+        application.state.mongo_client = content_client
+    application.state.content_db = content_db
+    application.state.preferences = PreferenceRepository(content_db)
+    application.state.plans = PlanRepository(content_db)
+    application.state.content_imports = ImportRepository(content_db)
+    application.state.questions = QuestionRepository(content_db)
+    application.state.lessons = LessonRepository(content_db)
+    application.state.content_usernames = [
+        name.strip() for name in application.state.settings.content_usernames.split(",")
+    ]
+
+
+def _application_lifespan(backend, mongo_db, engine, client):
     @asynccontextmanager
     async def lifespan(app):
         try:
             if mongo_db is not None:
                 check_mongo_schema(mongo_db)
+                settings = app.state.settings
+                if settings.rag_enabled and settings.rag_backend == "mongodb":
+                    check_vector_index(mongo_db, settings.rag_vector_index,
+                                       settings.rag_embedding_dimensions)
             if backend != "json":
                 seed_demo_account(app)
             logger.info("application_started")
@@ -88,62 +177,31 @@ def create_app(
                 client.close()
             logger.info("application_stopped")
 
-    application = FastAPI(title="OwlOwlGo API", version="0.1.0", lifespan=lifespan)
-    application.state.settings = settings
-    application.state.account_backend = backend
-    application.state.retrieval = None
-    application.state.ingestion = None
-    if settings.rag_enabled:
-        if engine is None:
-            raise ValueError("RAG_ENABLED requires PostgreSQL DATABASE_URL")
-        knowledge_repository = PostgresKnowledgeRepository(engine)
-        embedder = CompatibleEmbedder(settings)
-        application.state.retrieval = RetrievalService(knowledge_repository, embedder)
-        application.state.ingestion = IngestionService(knowledge_repository, embedder)
-    if mongo_db is not None:
-        application.state.accounts = MongoAccountRepository(
-            mongo_db, settings.mongodb_timeout_ms / 1000,
-        )
-    else:
-        application.state.accounts = JsonAccountRepository(data_path or settings.owl_account_file)
-    if backend == "json":
-        seed_demo_account(application)
-    application.state.secure_cookies = settings.owl_secure_cookies
-    application.state.learning = JsonLearningRepository(
-        settings.owl_learning_file
-        or (data_path or settings.owl_account_file).with_name("learning.json")
-    )
-    if mongo_db is not None:
-        ensure_content_indexes(mongo_db)
-        application.state.mongo_client = client
-        content_db = mongo_db
-    else:
-        content_client, content_db = open_content_db(None)
-        ensure_content_indexes(content_db)
-        application.state.mongo_client = content_client
-    application.state.content_db = content_db
-    application.state.preferences = PreferenceRepository(content_db)
-    application.state.plans = PlanRepository(content_db)
-    application.state.content_imports = ImportRepository(content_db)
-    application.state.questions = QuestionRepository(content_db)
-    application.state.content_usernames = [
-        name.strip() for name in settings.content_usernames.split(",")
-    ]
+    return lifespan
+
+
+def _configure_assistant(
+    application, mongo_db, companion_repository, companion_content, companion_model,
+):
+    settings = application.state.settings
     model = DeepSeekClient(settings)
     application.state.agents = AgentDispatcher([AssessmentAgent(model)])
     application.state.writing_feedback = WritingFeedbackAgent(model)
-    assistant_repository = companion_repository if companion_repository is not None else (
-        MongoCompanionRepository(mongo_db) if mongo_db is not None
-        else UnavailableCompanionRepository()
-    )
+    assistant_repository = companion_repository
+    if assistant_repository is None:
+        assistant_repository = (
+            MongoCompanionRepository(mongo_db) if mongo_db is not None
+            else UnavailableCompanionRepository()
+        )
     application.state.companion = CompanionService(
         assistant_repository,
         companion_content if companion_content is not None else SamplePracticeContent(),
         companion_model if companion_model is not None else CompanionModel(settings),
         lambda user_id: guard_learning(application.state.learning, user_id),
     )
-    application.include_router(router)
 
+
+def _configure_http(application):
     @application.exception_handler(ApiError)
     async def coded_error(_request, exc: ApiError):
         return api_error_response(exc)
@@ -161,7 +219,7 @@ def create_app(
             "database_error method=%s route=%s", request.method, request_route(request),
             exc_info=(type(exc), exc, exc.__traceback__),
         )
-        return JSONResponse(status_code=503, content={"detail": "账号数据库暂不可用，请稍后重试。"})
+        return JSONResponse(status_code=503, content={"detail": "数据库暂不可用，请稍后重试。"})
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -177,9 +235,7 @@ def create_app(
         if request.url.path.startswith("/api/v1/knowledge/"):
             return JSONResponse(status_code=422, content={"detail": "知识库请求格式不正确。"})
         # Never echo submitted password values in validation errors.
-        if request.url.path.startswith("/api/v1/learning/") or request.url.path.startswith(
-            "/api/v1/content/"
-        ):
+        if request.url.path.startswith(("/api/v1/learning/", "/api/v1/content/")):
             return JSONResponse(
                 status_code=422, content={"detail": "学习请求格式不正确，请检查题目与答案后重试。"}
             )
@@ -193,6 +249,8 @@ def create_app(
             },
         )
 
+
+def _configure_request_logging(application):
     @application.middleware("http")
     async def no_auth_cache(request, call_next):
         started = perf_counter()
@@ -213,8 +271,6 @@ def create_app(
         if request.url.path.startswith("/api/v1/"):
             response.headers["Cache-Control"] = "no-store"
         return response
-
-    return application
 
 
 def seed_demo_account(application):

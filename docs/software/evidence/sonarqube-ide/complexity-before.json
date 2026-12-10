@@ -1,0 +1,40 @@
+[
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 16,
+      "row": 59
+    },
+    "filename": "/private/var/folders/mt/3yd4qpw95z77ygb_krwn15km0000gn/T/owl-sonar-baseline-zketw412/app/db/repositories/learning.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 59
+    },
+    "message": "`migrate` is too complex (11 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 59,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 22,
+      "row": 53
+    },
+    "filename": "/private/var/folders/mt/3yd4qpw95z77ygb_krwn15km0000gn/T/owl-sonar-baseline-zketw412/app/services/companion.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 53
+    },
+    "message": "`validate_feedback` is too complex (11 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 53,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  }
+]

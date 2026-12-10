@@ -2,7 +2,7 @@
 
 > 2026-12-01分工：本模块由管佳欣独立完成迁移与验证，优先于上下文记忆建设。其他模块先独立开发，最终接线和记忆接入均由管佳欣处理。
 
-更新：2026-12-02。PostgreSQL账号运行实现、表模型与建表工具已删除，仅保留旧账号只读导入。MongoDB账号仓储、注册/会话事务、共享限流、初始化、导入和真实副本集测试已实现。前端与HTTP契约保持不变。现有业务库与本机私有 `.env` 不会因代码更新自动迁移；按下文完成配置和切换。RAG仍使用PostgreSQL/pgvector，学习历史仍使用JSON，整体迁移状态见[MongoDB计划](mongodb-integration-plan.md)。
+更新：2026-12-02。PostgreSQL账号运行实现、表模型与建表工具已删除，仅保留旧账号只读导入。MongoDB账号仓储、注册/会话事务、共享限流、初始化、导入和真实副本集测试已实现。前端与HTTP契约保持不变。现有业务库与本机私有 `.env` 不会因代码更新自动迁移；按下文完成配置和切换。2026-12-09 起默认 RAG 和学习历史也使用 MongoDB；当前统一初始化与切换步骤见[迁移运行说明](mongodb-migration-runbook.md)。
 
 ## 集合与约束
 
@@ -46,7 +46,7 @@
 | `MONGODB_URI` | 含认证及副本集配置的连接串，故障不回退其他存储 |
 | `MONGODB_DATABASE=owlowlgo` | 业务数据库名，应与Compose初始化的库一致 |
 | `MONGODB_TIMEOUT_MS=5000` | 连接选择和账号操作总时间预算，包含事务重试 |
-| `DATABASE_URL` | 仅供RAG或旧账号只读导入源使用 |
+| `DATABASE_URL` | 仅供旧数据只读导入或显式 PostgreSQL 兼容模式使用 |
 
 未设置 `OWL_ACCOUNT_BACKEND` 时默认 `auto`，用于兼容旧部署：有MongoDB URI就选MongoDB，否则选择JSON；DATABASE_URL不再参与账号存储选择。建议正式部署显式选择，防止遗漏配置导致选错存储；此行为不是数据库连接失败后的降级。传入 `create_app(data_path=...)` 的旧测试仍显式使用JSON fixture。
 
@@ -59,24 +59,24 @@
    ```dotenv
    MONGO_ROOT_PASSWORD=替换为管理员随机十六进制密码
    MONGO_APP_PASSWORD=替换为应用随机十六进制密码
-   MONGO_PORT=27017
+   MONGO_VECTOR_PORT=27018
    MONGODB_DATABASE=owlowlgo
    ```
 
 2. 从仓库根目录启动数据库与初始化任务（建议Docker Compose 2.24.4+）：
 
    ```bash
-   docker compose --env-file .env -f infrastructure/compose.yaml up -d --build mongodb-init
-   docker compose --env-file .env -f infrastructure/compose.yaml logs mongodb-rs-init mongodb-init
+   docker compose --env-file .env -f infrastructure/compose.yaml up -d --build mongodb-vector-init
+   docker compose --env-file .env -f infrastructure/compose.yaml logs mongodb-vector-init
    ```
 
-   日志应分别显示副本集/应用用户就绪与账号schema就绪。MongoDB绑定本机端口，使用独立 `mongo_data` 与 `mongo_keys` 卷。应用用户拥有该业务库的 `readWrite` 和 `dbAdmin`，不使用管理员账号运行API。部署时也可分离迁移账号与运行账号，运行账号需允许启动校验读取集合/索引元数据。
+   初始化日志应显示集合与搜索索引就绪。MongoDB 绑定本机端口，使用 `vector_data`、`vector_config`、`vector_search` 卷。应用用户拥有该业务库的 `readWrite` 和 `dbAdmin`，不使用管理员账号运行API。部署时也可分离迁移账号与运行账号，运行账号需允许启动校验读取集合/索引元数据。
 
 3. 在 `code/backend/.env` 添加以下配置，密码替换为上面的应用密码：
 
    ```dotenv
    OWL_ACCOUNT_BACKEND=mongodb
-   MONGODB_URI=mongodb://owl_app:应用密码@127.0.0.1:27017/owlowlgo?replicaSet=owl-rs&directConnection=true
+   MONGODB_URI=mongodb://owl_app:应用密码@127.0.0.1:27018/owlowlgo?directConnection=true
    MONGODB_DATABASE=owlowlgo
    MONGODB_TIMEOUT_MS=5000
    OWL_SEED_DEMO_ACCOUNT=false
@@ -90,7 +90,7 @@
    cd code/backend
    source .venv/bin/activate
    python -m pip install -e ".[dev]"
-   python -m app.db.mongo_manage init
+   python -m app.services.knowledge_cli init
    python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
    ```
 
@@ -102,9 +102,9 @@
 docker compose --env-file .env -f infrastructure/compose.yaml up -d --build
 ```
 
-API使用内部 `mongodb` 地址，等待schema初始化完成；网关仍为 `http://localhost:8080`。RAG关闭时不启动PostgreSQL。使用旧RAG时叠加 `-f infrastructure/compose.rag.yaml`，并按[RAG运行说明](current-storage-runtime.md)初始化知识库、设置 `RAG_ENABLED`。学习文件仍在 `account_data` 卷，宿主机历史文件需要单独迁移。
+API 使用内部 `mongodb-vector` 地址，等待所有集合与 Vector Search 索引初始化完成；网关仍为 `http://localhost:8080`。账号、学习历史和默认 RAG 均使用 MongoDB，部署无需 PostgreSQL 或 JSON 数据卷。
 
-修改 `.env` 不会自动修改已有数据库用户的密码；引导脚本检测应用认证失败时会退出，需要使用现有管理员凭据执行正常的密码轮换。不要删除数据卷来更新密码。此单节点环境用于本地开发，生产需要独立评估多节点、TLS、备份与恢复。
+修改 `.env` 不会自动修改已有数据库用户的密码；初始化任务检测应用认证失败时会退出，需要使用现有管理员凭据执行正常的密码轮换。不要删除数据卷来更新密码。此单节点环境用于本地开发，生产需要独立评估多节点、TLS、备份与恢复。
 
 ## 迁移与验证
 

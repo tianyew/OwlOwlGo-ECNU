@@ -1,0 +1,191 @@
+"""Generate, validate and persist one private lesson per plan/unit/evidence snapshot."""
+
+import hashlib
+import json
+import logging
+
+from app.core.errors import ApiError
+from app.db.repositories.learning import current_pretest
+from app.domain.content.catalog import CATALOG, CONTENT_VERSION
+from app.domain.content.lessons import (
+    PROMPT_VERSION,
+    VALIDATION_VERSION,
+    lesson_prompt,
+    validate_lesson,
+)
+from app.integrations.llm.deepseek import AnalysisUnavailable, DeepSeekClient
+from app.services.planning import current_diagnosis
+
+logger = logging.getLogger(__name__)
+
+
+def context(app, user_id, unit_id, plan_id):
+    plan = app.state.plans.get(user_id, plan_id)
+    current = app.state.plans.current(user_id)
+    if plan is None:
+        raise ApiError(404, "未找到这份学习计划。", "plan_not_found")
+    if not current or current["plan_id"] != plan_id or plan["status"] != "accepted":
+        raise ApiError(409, "学习计划已变化，请重新打开当前课程。", "lesson_plan_stale")
+    planned = next((unit for unit in plan["units"] if unit["unit_id"] == unit_id), None)
+    topic = next((topic for topic in CATALOG["topics"] if topic["id"] == plan["topic_id"]), None)
+    unit = next((unit for unit in topic["units"] if unit["id"] == unit_id), None) if topic else None
+    if unit is None or planned is None:
+        raise ApiError(404, "该单元不在你的学习计划中。", "lesson_not_found")
+    if planned["content_version"] != CONTENT_VERSION:
+        raise ApiError(409, "课程版本已更新，请重新生成学习安排。", "lesson_version_stale")
+    record = app.state.learning.get(user_id)
+    diagnosis = current_diagnosis(record)
+    if diagnosis is None:
+        raise ApiError(409, "请先完成前测，再生成课程正文。", "lesson_diagnosis_required")
+    pretest = current_pretest(record)
+    if pretest and pretest.get("result"):
+        report = pretest["result"]
+        evidence = {
+            "reading": report["reading"],
+            "writing": report["writing"],
+            "advice": report["advice"],
+            "items": [
+                {
+                    key: item[key]
+                    for key in (
+                        "id",
+                        "skill",
+                        "level",
+                        "prompt",
+                        "material",
+                        "options",
+                        "response",
+                        "outcome",
+                        "explanation",
+                        "criteria",
+                    )
+                    if key in item
+                }
+                for item in report["items"]
+            ],
+        }
+    else:
+        result = record["submissions"].get(diagnosis["submission_id"], {})
+        evidence = {
+            "score": diagnosis["score"],
+            "items": [
+                {
+                    key: item[key]
+                    for key in (
+                        "prompt",
+                        "options",
+                        "selected_index",
+                        "is_correct",
+                        "explanation",
+                    )
+                    if key in item
+                }
+                for item in result.get("items", [])
+            ],
+        }
+    payload = {
+        "topic": topic["title"],
+        "goal": plan["goal"],
+        "self_reported_level": plan.get("self_reported_level", "unknown"),
+        "daily_minutes": plan["daily_minutes"],
+        "diagnosis": {"scope": diagnosis["scope"], "evidence": evidence},
+        "base_unit": {
+            key: unit[key]
+            for key in (
+                "id",
+                "title",
+                "goal",
+                "words",
+                "grammar",
+                "example",
+                "dialogue",
+                "practices",
+            )
+        },
+    }
+    source = {
+        "plan_id": plan_id,
+        "unit_id": unit_id,
+        "content_version": CONTENT_VERSION,
+        "diagnosis_id": diagnosis["diagnosis_id"],
+        "prompt_version": PROMPT_VERSION,
+        "validation_version": VALIDATION_VERSION,
+        "input": payload,
+    }
+    fingerprint = hashlib.sha256(
+        json.dumps(source, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+    key = hashlib.sha256(f"{user_id}:{fingerprint}".encode()).hexdigest()
+    return key, source, unit
+
+
+def public(row, unit, source):
+    return {
+        "status": row["status"] if row else "missing",
+        "unit_id": unit["id"],
+        "title": unit["title"],
+        "goal": unit["goal"],
+        "plan_id": source["plan_id"],
+        "lesson_id": row["_id"] if row else None,
+        "content": row.get("content") if row and row["status"] == "ready" else None,
+        "model": row.get("model") if row else None,
+        "generated_at": row.get("updated_at").isoformat() if row else None,
+        "prompt_version": PROMPT_VERSION,
+        "failure_code": row.get("failure_code") if row else None,
+    }
+
+
+def read(app, user_id, unit_id, plan_id):
+    key, source, unit = context(app, user_id, unit_id, plan_id)
+    return public(app.state.lessons.get(user_id, key), unit, source)
+
+
+def generate(app, user_id, unit_id, body):
+    key, source, unit = context(app, user_id, unit_id, body.plan_id)
+    repo = app.state.lessons
+    row, token = repo.claim(user_id, key, body.request_id, source)
+    if token is None:
+        return public(row, unit, source)
+    try:
+        raw = DeepSeekClient(app.state.settings).complete(
+            lesson_prompt(),
+            source["input"],
+            max_tokens=6500,
+        )
+        content = validate_lesson(raw, unit)
+        # Do not commit late output after a plan/diagnosis/content change.
+        latest_key, _, _ = context(app, user_id, unit_id, body.plan_id)
+        if latest_key != key:
+            raise ApiError(409, "前测或课程已变化，请重新打开单元。", "lesson_source_stale")
+    except ApiError:
+        repo.finish(user_id, key, token, {"status": "failed", "failure_code": "source_stale"})
+        raise
+    except (AnalysisUnavailable, ValueError, KeyError, TypeError) as exc:
+        failure_code = (
+            "generation_unavailable"
+            if isinstance(exc, AnalysisUnavailable)
+            else "content_validation_failed"
+        )
+        logger.warning("lesson_generation_failed reason=%s", failure_code)
+        row = repo.finish(
+            user_id,
+            key,
+            token,
+            {
+                "status": "failed",
+                "failure_code": failure_code,
+            },
+        )
+        return public(row, unit, source)
+    row = repo.finish(
+        user_id,
+        key,
+        token,
+        {
+            "status": "ready",
+            "content": content,
+            "model": app.state.settings.deepseek_model,
+            "failure_code": None,
+        },
+    )
+    return public(row, unit, source)

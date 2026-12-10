@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.domain.content.catalog import grade, get_quiz, validate_quiz_answers
+from app.domain.content.catalog import get_quiz, grade, validate_quiz_answers
 from app.domain.learner.profile import latest_wrong, statistics
 from app.schemas.unit_quiz import UnitAnswer
 

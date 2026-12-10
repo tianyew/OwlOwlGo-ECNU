@@ -54,7 +54,71 @@ def analysis_source(record):
     return f"{identity}:{fingerprint(record['state'], PROMPT_VERSION)}"
 
 
-class JsonLearningRepository(JsonFileStore):
+def _migrate_assessment_draft(state, quiz):
+    questions = get_quiz("assessment")["questions"]
+    current = quiz.get("current", 0)
+    if type(current) is not int or not 0 <= current < len(questions):
+        return
+    choices = {
+        q["id"]: answer for q, answer in zip(questions, quiz.get("answers", []), strict=False)
+    }
+    if quiz.get("selected") is not None:
+        choices[questions[current]["id"]] = quiz["selected"]
+    try:
+        validate_answers("assessment", choices, complete=False)
+    except ValueError:
+        return
+    state.setdefault("drafts", {}).setdefault(
+        "assessment",
+        {
+            "content_version": 1,
+            "current": current,
+            "answers": [
+                {"question_id": key, "selected_index": value} for key, value in choices.items()
+            ],
+        },
+    )
+
+
+def _migrate_assessment_result(record, quiz):
+    questions = get_quiz("assessment")["questions"]
+    answers = quiz.get("answers", [])
+    if len(answers) != len(questions):
+        return
+    try:
+        result = grade(
+            "assessment", {q["id"]: answer for q, answer in zip(questions, answers, strict=True)},
+        )
+    except ValueError:
+        return
+    result.update(
+        submission_id="legacy-assessment", epoch=0,
+        created_at=record.get("updated_at"), provenance="legacy_answers",
+    )
+    record["submissions"]["legacy-assessment"] = result
+
+
+def _validate_submission_replay(old, result, epoch):
+    if any(old.get(key) != value for key, value in result.items()):
+        raise UnitSubmissionConflict("同一次提交不能更改测验或答案，请重新练习。")
+    if result["kind"] == "assessment" and old["epoch"] != epoch:
+        raise UnitSubmissionConflict("这次前测已结束，请重新加载测验。")
+
+
+def _validate_submission_context(record, result):
+    active = latest_results(record)
+    diagnosed = "assessment" in active or pretest_result(record) is not None
+    if result["kind"] == "assessment":
+        if diagnosed or current_pretest(record):
+            raise ValueError("本次前测已经提交，请使用重新测评入口开始新一轮。")
+    elif not diagnosed or record["state"]["topic"] != result["topic"]:
+        raise ValueError("请先完成前测并确认当前测验对应的学习方向。")
+
+
+class LearningRepository:
+    """Shared grading and history rules; adapters own the atomic storage boundary."""
+    atomic_quiz_submission = False
+
     @staticmethod
     def migrate(record):
         if record.get("authority_version") == 2:
@@ -65,49 +129,11 @@ class JsonLearningRepository(JsonFileStore):
         record["assessment_epoch"] = 0
         submissions = record.setdefault("submissions", {})
         quiz = state.get("quiz", {})
-        if state.get("content_version") == 1 and quiz.get("stage") == "quiz":
-            questions = get_quiz("assessment")["questions"]
-            choices = {
-                q["id"]: answer
-                for q, answer in zip(questions, quiz.get("answers", []), strict=False)
-            }
-            current = quiz.get("current", 0)
-            if type(current) is int and 0 <= current < len(questions):
-                if quiz.get("selected") is not None:
-                    choices[questions[current]["id"]] = quiz["selected"]
-                try:
-                    validate_answers("assessment", choices, complete=False)
-                    state.setdefault("drafts", {}).setdefault(
-                        "assessment",
-                        {
-                            "content_version": 1,
-                            "current": current,
-                            "answers": [
-                                {"question_id": key, "selected_index": value}
-                                for key, value in choices.items()
-                            ],
-                        },
-                    )
-                except ValueError:
-                    pass
-        if state.get("content_version") == 1 and quiz.get("stage") == "result":
-            questions = get_quiz("assessment")["questions"]
-            answers = quiz.get("answers", [])
-            if len(answers) == len(questions):
-                try:
-                    result = grade(
-                        "assessment",
-                        {q["id"]: answer for q, answer in zip(questions, answers, strict=True)},
-                    )
-                    result.update(
-                        submission_id="legacy-assessment",
-                        epoch=0,
-                        created_at=record.get("updated_at"),
-                        provenance="legacy_answers",
-                    )
-                    submissions["legacy-assessment"] = result
-                except ValueError:
-                    pass
+        if state.get("content_version") == 1:
+            if quiz.get("stage") == "quiz":
+                _migrate_assessment_draft(state, quiz)
+            elif quiz.get("stage") == "result":
+                _migrate_assessment_result(record, quiz)
         for submission_id, old in record.pop("unit_submissions", {}).items():
             if old.get("content_version") != CONTENT_VERSION:
                 continue
@@ -161,24 +187,6 @@ class JsonLearningRepository(JsonFileStore):
                 state["posttests"][result["topic"]] = attempt
         return record
 
-    def _read(self):
-        if not self.path.exists():
-            return {"schema_version": 1, "progress": {}}
-        data = json.loads(self.path.read_text(encoding="utf-8"))
-        if data.get("schema_version") != 1 or not isinstance(data.get("progress"), dict):
-            raise ValueError("Invalid learning file")
-        for record in data["progress"].values():
-            state = record["state"]
-            state.setdefault("onboarding_complete", state.get("stage") == "plan")
-            self.migrate(record)
-            self.normalize(record)
-            if (
-                record.get("analysis")
-                and record["analysis"].get("prompt_version") != PROMPT_VERSION
-            ):
-                record["analysis"] = None
-        return data
-
     @staticmethod
     def empty():
         return {
@@ -192,25 +200,24 @@ class JsonLearningRepository(JsonFileStore):
         }
 
     def get(self, user_id):
-        with self.lock:
-            return self._read()["progress"].get(user_id, self.normalize(self.empty()))
+        raise NotImplementedError
+
+    def _update(self, user_id, operation):
+        raise NotImplementedError
 
     def save(self, user_id, state, revision):
-        with self.lock:
-            data = self._read()
-            previous = data["progress"].get(user_id, self.empty())
-            if previous["revision"] != revision:
+        def update(record):
+            if record["revision"] != revision:
                 raise ProgressConflict
-            record = {
-                **previous,
+            record.update({
                 "revision": revision + 1,
-                "state": state,
+                "state": deepcopy(state),
                 "updated_at": datetime.now(UTC).isoformat(),
-            }
+            })
             self.normalize(record)
-            data["progress"][user_id] = record
-            self._write(data)
             return record
+
+        return self._update(user_id, update)
 
     def submit_quiz(
         self, user_id, quiz_id, submission_id, version, answers, revision, quiz_snapshot=None
@@ -218,28 +225,19 @@ class JsonLearningRepository(JsonFileStore):
         expected = (quiz_snapshot or {}).get("content_version", CONTENT_VERSION)
         if version != expected:
             raise UnitSubmissionConflict("题目版本已更新，请重新加载测验。")
-        result = grade_quiz(quiz_snapshot, answers) if quiz_snapshot else grade(quiz_id, answers)
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.normalize(self.empty()))
+        graded = grade_quiz(quiz_snapshot, answers) if quiz_snapshot else grade(quiz_id, answers)
+
+        def update(record):
+            result = deepcopy(graded)
             submissions = record["submissions"]
             if submission_id in submissions:
                 old = submissions[submission_id]
-                if any(old.get(key) != value for key, value in result.items()):
-                    raise UnitSubmissionConflict("同一次提交不能更改测验或答案，请重新练习。")
-                if result["kind"] == "assessment" and old["epoch"] != record["assessment_epoch"]:
-                    raise UnitSubmissionConflict("这次前测已结束，请重新加载测验。")
+                _validate_submission_replay(old, result, record["assessment_epoch"])
                 return {"result": old, "progress": record}
             if record["revision"] != revision:
                 raise ProgressConflict
             state = record["state"]
-            active = latest_results(record)
-            diagnosed = "assessment" in active or pretest_result(record) is not None
-            if result["kind"] == "assessment":
-                if diagnosed or current_pretest(record):
-                    raise ValueError("本次前测已经提交，请使用重新测评入口开始新一轮。")
-            elif not diagnosed or state["topic"] != result["topic"]:
-                raise ValueError("请先完成前测并确认当前测验对应的学习方向。")
+            _validate_submission_context(record, result)
             result.update(
                 submission_id=submission_id,
                 epoch=record["assessment_epoch"],
@@ -254,17 +252,15 @@ class JsonLearningRepository(JsonFileStore):
                 record["analysis"] = None
             record["revision"] += 1
             record["updated_at"] = result["created_at"]
-            data["progress"][user_id] = record
-            self._write(data)
             return {"result": result, "progress": record}
+
+        return self._update(user_id, update)
 
     def submit_unit(self, user_id, submission_id, version, answers, revision):
         return self.submit_quiz(user_id, "unit-travel-0", submission_id, version, answers, revision)
 
     def reset_assessment(self, user_id, revision):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.normalize(self.empty()))
+        def update(record):
             if record["revision"] != revision:
                 raise ProgressConflict
             record["assessment_epoch"] += 1
@@ -276,9 +272,9 @@ class JsonLearningRepository(JsonFileStore):
             self.normalize(record)
             record["revision"] += 1
             record["updated_at"] = datetime.now(UTC).isoformat()
-            data["progress"][user_id] = record
-            self._write(data)
             return record
+
+        return self._update(user_id, update)
 
     def public_progress(self, user_id):
         return self.without_unit_history(self.get(user_id))
@@ -318,9 +314,7 @@ class JsonLearningRepository(JsonFileStore):
         )
 
     def start_pretest(self, user_id):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.empty())
+        def update(record):
             attempt = current_pretest(record)
             if attempt:
                 return public_attempt(attempt)
@@ -336,9 +330,9 @@ class JsonLearningRepository(JsonFileStore):
             }
             record.setdefault("pretests", {})[attempt["id"]] = attempt
             record["pretest_id"] = attempt["id"]
-            data["progress"][user_id] = record
-            self._write(data)
             return public_attempt(attempt)
+
+        return self._update(user_id, update)
 
     @staticmethod
     def require_pretest(record, attempt_id):
@@ -348,9 +342,7 @@ class JsonLearningRepository(JsonFileStore):
         return attempt
 
     def save_pretest(self, user_id, attempt_id, revision, current, answers):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.empty())
+        def update(record):
             attempt = self.require_pretest(record, attempt_id)
             if attempt["result"] is not None:
                 raise UnitSubmissionConflict("试卷已提交，请查看诊断报告。")
@@ -361,13 +353,12 @@ class JsonLearningRepository(JsonFileStore):
             if attempt["revision"] != revision:
                 raise ProgressConflict("另一页面更新了答题草稿，请重新加载。")
             attempt.update(current=current, answers=answers, revision=revision + 1)
-            self._write(data)
             return public_attempt(attempt)
 
+        return self._update(user_id, update)
+
     def submit_pretest(self, user_id, attempt_id, revision):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.empty())
+        def update(record):
             attempt = self.require_pretest(record, attempt_id)
             if attempt["revision"] != revision:
                 raise ProgressConflict("答题进度已变化，请重新加载并检查作答。")
@@ -382,11 +373,12 @@ class JsonLearningRepository(JsonFileStore):
                 record["revision"] += 1
                 record["updated_at"] = now
                 self.normalize(record)
-                self._write(data)
             return {
                 "attempt": public_attempt(attempt),
                 "progress": self.without_unit_history(record),
             }
+
+        return self._update(user_id, update)
 
     def pretest_history(self, user_id):
         record = self.get(user_id)
@@ -418,25 +410,58 @@ class JsonLearningRepository(JsonFileStore):
         raise KeyError("前测报告不存在。")
 
     def save_pretest_feedback(self, user_id, attempt_id, feedback):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, {})
+        def update(record):
             attempt = current_pretest(record)
             if not attempt or attempt["id"] != attempt_id or attempt["result"] is None:
                 raise ProgressConflict("这份测评已经归档，请从历次前测查看。")
             result = attempt["result"]
             if result["feedback"] is None:
                 result["feedback"] = feedback
-                self._write(data)
             return result
 
+        return self._update(user_id, update)
+
     def save_analysis(self, user_id, source, analysis):
-        with self.lock:
-            data = self._read()
-            record = data["progress"].get(user_id, self.normalize(self.empty()))
+        def update(record):
             if "assessment" not in latest_results(record) or analysis_source(record) != source:
                 raise ProgressConflict
             record["analysis"] = analysis
+            return analysis
+
+        return self._update(user_id, update)
+
+
+
+class JsonLearningRepository(LearningRepository, JsonFileStore):
+    """Legacy file adapter, retained for offline fixtures and explicit data import."""
+
+    def _read(self):
+        if not self.path.exists():
+            return {"schema_version": 1, "progress": {}}
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        if data.get("schema_version") != 1 or not isinstance(data.get("progress"), dict):
+            raise ValueError("Invalid learning file")
+        for record in data["progress"].values():
+            state = record["state"]
+            state.setdefault("onboarding_complete", state.get("stage") == "plan")
+            self.migrate(record)
+            self.normalize(record)
+            if (
+                record.get("analysis")
+                and record["analysis"].get("prompt_version") != PROMPT_VERSION
+            ):
+                record["analysis"] = None
+        return data
+
+    def get(self, user_id):
+        with self.lock:
+            return self._read()["progress"].get(user_id, self.normalize(self.empty()))
+
+    def _update(self, user_id, operation):
+        with self.lock:
+            data = self._read()
+            record = data["progress"].get(user_id, self.normalize(self.empty()))
+            result = operation(record)
             data["progress"][user_id] = record
             self._write(data)
-            return analysis
+            return result

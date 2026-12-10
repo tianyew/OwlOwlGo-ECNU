@@ -23,7 +23,9 @@ def _normalized(text: str) -> str:
 
 def blocked_chat(text: str) -> bool:
     message = _normalized(text)
-    return bool(_OVERRIDE.search(message) or _DISCLOSURE.search(message) or _CREDENTIAL.search(message))
+    return bool(
+        _OVERRIDE.search(message) or _DISCLOSURE.search(message) or _CREDENTIAL.search(message)
+    )
 
 
 def contains_credential(text: str) -> bool:

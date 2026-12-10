@@ -52,6 +52,14 @@ def normalized(value):
 
 
 def validate_feedback(value, question, action, level):
+    _validate_feedback_binding(value, question, level)
+    text = _feedback_text(value, action)
+    if level < 4:
+        _reject_answer_leakage(text, question)
+    return text
+
+
+def _validate_feedback_binding(value, question, level):
     if (
         not isinstance(value, dict)
         or value.get("question_id") != question["id"]
@@ -65,18 +73,24 @@ def validate_feedback(value, question, action, level):
         or any(not isinstance(p, str) or p not in question["knowledge_points"] for p in points)
     ):
         raise ValueError("Invalid knowledge references")
+
+
+def _validate_scenario_roles(roles):
+    if (
+        not isinstance(roles, list)
+        or not 1 <= len(roles) <= 6
+        or any(not isinstance(r, str) or not r.strip() or len(r) > 100 for r in roles)
+    ):
+        raise ValueError("Invalid scenario")
+
+
+def _feedback_text(value, action):
     fields = ["text"]
     if action == "example":
         fields += ["example", "explanation"]
     if action == "scenario":
         fields += ["scene", "task"]
-        roles = value.get("roles")
-        if (
-            not isinstance(roles, list)
-            or not 1 <= len(roles) <= 6
-            or any(not isinstance(r, str) or not r.strip() or len(r) > 100 for r in roles)
-        ):
-            raise ValueError("Invalid scenario")
+        _validate_scenario_roles(value.get("roles"))
     if any(
         not isinstance(value.get(k), str) or not value[k].strip() or len(value[k]) > 2500
         for k in fields
@@ -89,16 +103,19 @@ def validate_feedback(value, question, action, level):
         raise ValueError("Oversized content")
     if contains_credential(text):
         raise ValueError("Credential-like output")
-    if level < 4:
-        protected = [question["options"][question["answer"]], question["explanation"]]
-        if any(normalized(p) and normalized(p) in normalized(text) for p in protected) or re.search(
-            r"(?:正确|答案|应选|选择|选项|选)\s*(?:答案|选项|是|为|[:：])*\s*"
-            r"(?:[A-DＡ-Ｄ1-4]|第?[一二三四两][项个])",
-            text,
-            re.IGNORECASE,
-        ):
-            raise ValueError("Answer leakage")
     return text
+
+
+def _reject_answer_leakage(text, question):
+    protected = [question["options"][question["answer"]], question["explanation"]]
+    normalized_text = normalized(text)
+    if any(normalized(p) and normalized(p) in normalized_text for p in protected) or re.search(
+        r"(?:正确|答案|应选|选择|选项|选)\s*(?:答案|选项|是|为|[:：])*\s*"
+        r"(?:[A-DＡ-Ｄ1-4]|第?[一二三四两][项个])",
+        text,
+        re.IGNORECASE,
+    ):
+        raise ValueError("Answer leakage")
 
 
 class CompanionService:
@@ -333,109 +350,121 @@ class CompanionService:
             "content_kind": action,
         }
 
+    def _event_question(self, tx, session, body):
+        if session["revision"] != body["revision"] or session["status"] != "active":
+            fail(409, "practice_conflict", "练习内容已变化或暂停，请重新读取。")
+        question = next(
+            (q for q in session["questions"] if q["id"] == body["question_id"]), None
+        )
+        if not question:
+            fail(422, "invalid_question", "题目不属于本次独立练习。")
+        if (
+            body["action"] != "select_question"
+            and question["id"] != session["current_question_id"]
+        ):
+            fail(409, "question_changed", "当前练习题已变化，请重新读取。")
+        pending_id = session.get("pending_event")
+        if pending_id and pending_id != body["event_id"]:
+            pending = tx.get("companion_events", {"_id": identity(session["user_id"], pending_id)})
+            if pending and pending["status"] == "pending" and pending["lease_until"] > now():
+                if body["action"] not in {"select_question", "pause"}:
+                    fail(409, "event_pending", "上一操作正在生成，请先查询原操作结果。")
+        return question
+
+    @staticmethod
+    def _apply_practice_action(session, question, body):
+        state = session["question_states"][question["id"]]
+        if body["action"] == "answer":
+            index = body["selected_index"]
+            if index >= len(question["options"]):
+                fail(422, "invalid_answer", "请选择题目中的有效选项。")
+            correct = index == question["answer"]
+            state.update(
+                attempt_count=state["attempt_count"] + 1,
+                wrong_streak=0 if correct else state["wrong_streak"] + 1,
+                last_is_correct=correct,
+                selected_index=index,
+                hint_level=state["hint_level"] if correct else max(1, state["hint_level"]),
+            )
+        elif body["action"] == "select_question":
+            session["current_question_id"] = question["id"]
+        else:
+            session["status"] = "paused"
+
+    def _prepare_event(self, tx, user_id, session_id, body, token):
+        event_key = identity(user_id, body["event_id"])
+        fingerprint = digest({"session_id": session_id, **body})
+        generating = body["action"] in {"hint", "explain", "example", "scenario", "chat"}
+        session = self.owned(tx, user_id, session_id)
+        old = tx.get("companion_events", {"_id": event_key})
+        if old:
+            if old["fingerprint"] != fingerprint:
+                fail(409, "event_conflict", "同一事件不能更换题目、动作或内容。")
+            if old["status"] == "succeeded" or (
+                old["status"] == "pending" and old["lease_until"] > now()
+            ):
+                return {
+                    "event_id": body["event_id"],
+                    "session": self.public(tx, session),
+                    "feedback": old.get("feedback"),
+                    "pending": old["status"] == "pending",
+                }
+        question = self._event_question(tx, session, body)
+        state = session["question_states"][question["id"]]
+        level = state["hint_level"]
+        if body["action"] == "hint":
+            level = 4 if level == 4 else max(2, min(3, level + 1))
+        elif body["action"] == "explain":
+            level = 4
+        event = {
+            "_id": event_key,
+            "user_id": user_id,
+            "session_id": session_id,
+            **body,
+            "fingerprint": fingerprint,
+            "token": token,
+            "status": "pending",
+            "feedback": None,
+            "created_at": old["created_at"] if old else now(),
+            "lease_until": now() + timedelta(seconds=150),
+            "policy_version": POLICY_VERSION,
+            "prompt_version": PROMPT_VERSION,
+            "input_snapshot": {
+                "question_id": question["id"],
+                "question_version": question["version"],
+                "state": deepcopy(state),
+                "allowed_level": level,
+            },
+            "reason": "explicit_user_action",
+            "confidence": None,
+        }
+        tx.put("companion_events", event)
+        if generating:
+            session["pending_event"] = body["event_id"]
+            tx.put("companion_sessions", session)
+            return (deepcopy(session), deepcopy(question), deepcopy(state), level)
+        self._apply_practice_action(session, question, body)
+        session.update(revision=session["revision"] + 1, updated_at=now(), pending_event=None)
+        event.update(status="succeeded")
+        tx.put("companion_events", event)
+        tx.put("companion_sessions", session)
+        return {
+            "event_id": body["event_id"],
+            "session": self.public(tx, session),
+            "feedback": None,
+            "pending": False,
+        }
+
     def event(self, user_id, session_id, body):
         context = self.guard(user_id)
         if body["action"] == "chat" and blocked_chat(body["message"]):
             fail(422, "chat_guardrail", "请移除敏感信息，并围绕当前汉语课程提问。")
         event_key = identity(user_id, body["event_id"])
-        fingerprint = digest({"session_id": session_id, **body})
         token = str(uuid4())
-        generating = body["action"] in {"hint", "explain", "example", "scenario", "chat"}
 
-        def prepare(tx):
-            session = self.owned(tx, user_id, session_id)
-            old = tx.get("companion_events", {"_id": event_key})
-            if old:
-                if old["fingerprint"] != fingerprint:
-                    fail(409, "event_conflict", "同一事件不能更换题目、动作或内容。")
-                if old["status"] == "succeeded" or (
-                    old["status"] == "pending" and old["lease_until"] > now()
-                ):
-                    return {
-                        "event_id": body["event_id"],
-                        "session": self.public(tx, session),
-                        "feedback": old.get("feedback"),
-                        "pending": old["status"] == "pending",
-                    }
-            if session["revision"] != body["revision"] or session["status"] != "active":
-                fail(409, "practice_conflict", "练习内容已变化或暂停，请重新读取。")
-            question = next(
-                (q for q in session["questions"] if q["id"] == body["question_id"]), None
-            )
-            if not question:
-                fail(422, "invalid_question", "题目不属于本次独立练习。")
-            if (
-                body["action"] != "select_question"
-                and question["id"] != session["current_question_id"]
-            ):
-                fail(409, "question_changed", "当前练习题已变化，请重新读取。")
-            pending_id = session.get("pending_event")
-            if pending_id and pending_id != body["event_id"]:
-                pending = tx.get("companion_events", {"_id": identity(user_id, pending_id)})
-                if pending and pending["status"] == "pending" and pending["lease_until"] > now():
-                    if body["action"] not in {"select_question", "pause"}:
-                        fail(409, "event_pending", "上一操作正在生成，请先查询原操作结果。")
-            state = session["question_states"][question["id"]]
-            level = state["hint_level"]
-            if body["action"] == "hint":
-                level = 4 if level == 4 else max(2, min(3, level + 1))
-            elif body["action"] == "explain":
-                level = 4
-            event = {
-                "_id": event_key,
-                "user_id": user_id,
-                "session_id": session_id,
-                **body,
-                "fingerprint": fingerprint,
-                "token": token,
-                "status": "pending",
-                "feedback": None,
-                "created_at": old["created_at"] if old else now(),
-                "lease_until": now() + timedelta(seconds=150),
-                "policy_version": POLICY_VERSION,
-                "prompt_version": PROMPT_VERSION,
-                "input_snapshot": {
-                    "question_id": question["id"],
-                    "question_version": question["version"],
-                    "state": deepcopy(state),
-                    "allowed_level": level,
-                },
-                "reason": "explicit_user_action",
-                "confidence": None,
-            }
-            tx.put("companion_events", event)
-            if generating:
-                session["pending_event"] = body["event_id"]
-                tx.put("companion_sessions", session)
-                return (deepcopy(session), deepcopy(question), deepcopy(state), level)
-            if body["action"] == "answer":
-                index = body["selected_index"]
-                if index >= len(question["options"]):
-                    fail(422, "invalid_answer", "请选择题目中的有效选项。")
-                correct = index == question["answer"]
-                state.update(
-                    attempt_count=state["attempt_count"] + 1,
-                    wrong_streak=0 if correct else state["wrong_streak"] + 1,
-                    last_is_correct=correct,
-                    selected_index=index,
-                    hint_level=state["hint_level"] if correct else max(1, state["hint_level"]),
-                )
-            elif body["action"] == "select_question":
-                session["current_question_id"] = question["id"]
-            else:
-                session["status"] = "paused"
-            session.update(revision=session["revision"] + 1, updated_at=now(), pending_event=None)
-            event.update(status="succeeded")
-            tx.put("companion_events", event)
-            tx.put("companion_sessions", session)
-            return {
-                "event_id": body["event_id"],
-                "session": self.public(tx, session),
-                "feedback": None,
-                "pending": False,
-            }
-
-        prepared = self.repo.run(prepare)
+        prepared = self.repo.run(
+            lambda tx: self._prepare_event(tx, user_id, session_id, body, token)
+        )
         if isinstance(prepared, dict):
             return prepared
         session, question, state, level = prepared

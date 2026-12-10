@@ -3,6 +3,7 @@ import json
 import zipfile
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
@@ -65,6 +66,48 @@ def test_ordinary_user_cannot_import(tmp_path):
     )
     denied = other.get("/api/v1/content/question-template")
     assert denied.status_code == 403
+
+
+@pytest.mark.parametrize("images", ["1", "null", "{}", '"image.png"', "[[]]", "[1]"])
+def test_invalid_image_shape_returns_row_error_not_server_error(tmp_path, images):
+    app = create_app(tmp_path / "accounts.json", settings=Settings(_env_file=None))
+    client = TestClient(app, raise_server_exceptions=False)
+    login(client)
+    response = client.post(
+        "/api/v1/content/imports",
+        data={"request_id": str(uuid4())},
+        files={"questions": ("images.csv", csv_bytes([valid_row(
+            question_type="picture_choice", image_paths_json=images,
+        )]), "text/csv")},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["can_confirm"] is False
+    errors = client.get(f"/api/v1/content/imports/{response.json()['id']}/errors").json()["issues"]
+    assert any(error["field"] == "image_paths_json" for error in errors)
+
+
+def test_valid_picture_paths_can_be_confirmed(tmp_path):
+    app = create_app(tmp_path / "accounts.json", settings=Settings(_env_file=None))
+    client = TestClient(app)
+    login(client)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("images/q1.png", b"test-image")
+    response = client.post(
+        "/api/v1/content/imports",
+        data={"request_id": str(uuid4())},
+        files={
+            "questions": ("images.csv", csv_bytes([valid_row(
+                question_type="picture_choice", image_paths_json='["images/q1.png"]',
+            )]), "text/csv"),
+            "materials": ("images.zip", buffer.getvalue(), "application/zip"),
+        },
+    )
+    assert response.status_code == 202
+    assert response.json()["can_confirm"] is True
+    confirmed = client.post(f"/api/v1/content/imports/{response.json()['id']}/confirm")
+    assert confirmed.status_code == 200
+    assert confirmed.json()["imported_count"] == 1
 
 
 def test_valid_and_invalid_csv(tmp_path):

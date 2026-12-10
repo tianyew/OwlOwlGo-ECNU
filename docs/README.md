@@ -1,6 +1,6 @@
 # 项目文档与课程成果
 
-> 2026-12-01：正式数据库方案统一为MongoDB，见[选型决策](adr/0002-use-mongodb.md)。代码尚未迁移；旧实现的可执行命令集中在[迁移前运行说明](software/current-storage-runtime.md)。
+> 2026-12-09：默认存储已统一为 MongoDB（含 Vector Search）。实现、真实数据库验收、本机切换及待处理事项见[迁移运行说明](software/mongodb-migration-runbook.md)。
 
 [返回项目首页](../README.md)
 
@@ -19,14 +19,18 @@
 | 算法设计 | [RockStartIT AI Tutor 论文调研](algorithm/research.md) | 课程知识库、教学控制、用户评价、研究局限与项目启示 |
 | 软件设计 | [系统架构与技术方案调研报告](software/architecture.md) | 正式学习流程、核心技术选型、上下文/记忆/恢复实现、历史自学提案 |
 | 软件设计 | [当前代码架构](software/code-architecture.md) | 实际模块、调用关系、结构调整及后续维护边界 |
+| 代码质量 | [代码质量检查与重构](software/code_quality.md) | 静态扫描截图、Top 5 重构、前后指标与回归证据 |
+| 代码评审 | [代码评审记录](software/code_review.md) | 课程七项检查、可复现问题、整改建议与签审要求 |
 | 软件设计 | [页面与功能设计](software/product-design.md) | 页面结构、用户旅程、功能优先级 |
 | 软件设计 | [数据模型](software/data-model.md) | 方向、诊断、计划修订、汉语内容、学习事件与复习关系 |
 | 接口调用 | [RAG 接口与调用方法](software/rag-api.md) | 入库授权、自动切片入库、检索参数、curl/Python/前端调用与联调验收 |
 | 助手模块 | [AI 学习助手](software/ai-assistant.md) | 独立练习、模型配置、提示与重试、MongoDB 初始化和接口 |
+| 课程生成 | [个性化课程正文](software/generated-lessons.md) | 前测驱动的单元正文生成、校验、保存、展示与失败重试 |
 | 测试结果 | [AI 助手自测](testing/ai-assistant-results.md) | 真实模型流程、MongoDB 验证、回归结果与当前边界 |
 | 测试用例（全功能） | [OwlOwlGo 测试用例](testing/owlowlgo-test-cases.md) | A–E 组 + RAG；`tests/unit`、`tests/integration` |
 | 软件设计 | [API 边界](software/api-contract.md) | 前测、方向、计划生成/修订与学习接口及一致性约束 |
 | 软件设计 | [架构决策记录](adr/README.md) | 决策的背景、选择与影响 |
+| 开发与部署 | [MongoDB迁移运行说明](software/mongodb-migration-runbook.md) | 初始化、历史导入、对账、测试、恢复与本机切换状态 |
 | 开发与部署 | [MongoDB接入计划](software/mongodb-integration-plan.md) | 副本集、集合分工、事务、历史迁移、对账与回退 |
 | 开发与部署 | [开发与配置指南](development.md) | 环境变量、Docker Compose 与检查命令 |
 | 项目管理 | [项目计划](mgmt/project-plan.md) | 17 周安排、工作项、里程碑与风险 |
