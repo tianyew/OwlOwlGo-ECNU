@@ -1,0 +1,401 @@
+--- before/app/services/companion.py
++++ after/app/services/companion.py
+@@ -51,6 +51,14 @@
+ 
+ 
+ def validate_feedback(value, question, action, level):
++    _validate_feedback_binding(value, question, level)
++    text = _feedback_text(value, action)
++    if level < 4:
++        _reject_answer_leakage(text, question)
++    return text
++
++
++def _validate_feedback_binding(value, question, level):
+     if (
+         not isinstance(value, dict)
+         or value.get("question_id") != question["id"]
+@@ -64,18 +72,24 @@
+         or any(not isinstance(p, str) or p not in question["knowledge_points"] for p in points)
+     ):
+         raise ValueError("Invalid knowledge references")
++
++
++def _validate_scenario_roles(roles):
++    if (
++        not isinstance(roles, list)
++        or not 1 <= len(roles) <= 6
++        or any(not isinstance(r, str) or not r.strip() or len(r) > 100 for r in roles)
++    ):
++        raise ValueError("Invalid scenario")
++
++
++def _feedback_text(value, action):
+     fields = ["text"]
+     if action == "example":
+         fields += ["example", "explanation"]
+     if action == "scenario":
+         fields += ["scene", "task"]
+-        roles = value.get("roles")
+-        if (
+-            not isinstance(roles, list)
+-            or not 1 <= len(roles) <= 6
+-            or any(not isinstance(r, str) or not r.strip() or len(r) > 100 for r in roles)
+-        ):
+-            raise ValueError("Invalid scenario")
++        _validate_scenario_roles(value.get("roles"))
+     if any(
+         not isinstance(value.get(k), str) or not value[k].strip() or len(value[k]) > 2500
+         for k in fields
+@@ -86,16 +100,19 @@
+         text += "\n角色：" + "、".join(value["roles"])
+     if len(text) > 6000:
+         raise ValueError("Oversized content")
+-    if level < 4:
+-        protected = [question["options"][question["answer"]], question["explanation"]]
+-        if any(normalized(p) and normalized(p) in normalized(text) for p in protected) or re.search(
+-            r"(?:正确|答案|应选|选择|选项|选)\s*(?:答案|选项|是|为|[:：])*\s*"
+-            r"(?:[A-DＡ-Ｄ1-4]|第?[一二三四两][项个])",
+-            text,
+-            re.IGNORECASE,
+-        ):
+-            raise ValueError("Answer leakage")
+     return text
++
++
++def _reject_answer_leakage(text, question):
++    protected = [question["options"][question["answer"]], question["explanation"]]
++    normalized_text = normalized(text)
++    if any(normalized(p) and normalized(p) in normalized_text for p in protected) or re.search(
++        r"(?:正确|答案|应选|选择|选项|选)\s*(?:答案|选项|是|为|[:：])*\s*"
++        r"(?:[A-DＡ-Ｄ1-4]|第?[一二三四两][项个])",
++        text,
++        re.IGNORECASE,
++    ):
++        raise ValueError("Answer leakage")
+ 
+ 
+ class CompanionService:
+--- before/app/domain/content/import_validation.py
++++ after/app/domain/content/import_validation.py
+@@ -237,6 +237,11 @@
+ 
+ 
+ def _check_choices(index, row, question_type, issues):
++    options = _check_options(index, row, question_type, issues)
++    _check_answer(index, row, question_type, options, issues)
++
++
++def _check_options(index, row, question_type, issues):
+     options: list = []
+     if question_type in CHOICE_TYPES or (row.get("options_json") or "").strip():
+         try:
+@@ -244,9 +249,13 @@
+             too_short = question_type in CHOICE_TYPES and len(options) < 2
+             if not isinstance(options, list) or too_short:
+                 raise ValueError
+-        except (ValueError, TypeError, json.JSONDecodeError):
++        except (ValueError, TypeError):
+             issues.append(RowIssue(index, "options_json", "选项须为至少两项的 JSON 数组。"))
+             options = []
++    return options
++
++
++def _check_answer(index, row, question_type, options, issues):
+     if question_type in CHOICE_TYPES or (row.get("answer_json") or "").strip():
+         try:
+             answer = json.loads(row.get("answer_json") or "")
+@@ -278,13 +287,22 @@
+         elif audio not in zip_names:
+             issues.append(RowIssue(index, "audio_path", "音频文件不在素材包中。"))
+     if question_type == "picture_choice":
+-        try:
+-            images = json.loads(row.get("image_paths_json") or "[]")
+-        except json.JSONDecodeError:
+-            images = []
+-            issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
+-        if not images:
+-            issues.append(RowIssue(index, "image_paths_json", "图片题缺少图片素材。"))
+-        for path in images:
+-            if path not in zip_names:
+-                issues.append(RowIssue(index, "image_paths_json", "图片文件不在素材包中。"))
++        _check_images(index, row, zip_names, issues)
++
++
++def _check_images(index, row, zip_names, issues):
++    try:
++        images = json.loads(row.get("image_paths_json") or "[]")
++    except json.JSONDecodeError:
++        images = []
++        issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
++    if not isinstance(images, list):
++        issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
++        return
++    if not images:
++        issues.append(RowIssue(index, "image_paths_json", "图片题缺少图片素材。"))
++    for path in images:
++        if not isinstance(path, str) or not path.strip():
++            issues.append(RowIssue(index, "image_paths_json", "图片路径须为非空字符串。"))
++        elif path not in zip_names:
++            issues.append(RowIssue(index, "image_paths_json", "图片文件不在素材包中。"))
+--- before/app/main.py
++++ after/app/main.py
+@@ -74,28 +74,52 @@
+     application = FastAPI(title="OwlOwlGo API", version="0.1.0", lifespan=lifespan)
+     application.state.settings = settings
+     application.state.account_backend = backend
+-    application.state.retrieval = None
+-    application.state.ingestion = None
+-    if settings.rag_enabled:
+-        if engine is None:
+-            raise ValueError("RAG_ENABLED requires PostgreSQL DATABASE_URL")
+-        knowledge_repository = PostgresKnowledgeRepository(engine)
+-        embedder = CompatibleEmbedder(settings)
+-        application.state.retrieval = RetrievalService(knowledge_repository, embedder)
+-        application.state.ingestion = IngestionService(knowledge_repository, embedder)
++    _configure_retrieval(application, engine)
++    _configure_accounts(application, mongo_db, data_path)
++    _configure_content(application, mongo_db, client)
++    _configure_assistant(
++        application, mongo_db, companion_repository, companion_content, companion_model,
++    )
++    application.include_router(router)
++
++    _configure_http(application)
++    _configure_request_logging(application)
++
++    return application
++
++
++def _configure_accounts(application, mongo_db, data_path):
++    settings = application.state.settings
+     if mongo_db is not None:
+         application.state.accounts = MongoAccountRepository(
+             mongo_db, settings.mongodb_timeout_ms / 1000,
+         )
+     else:
+         application.state.accounts = JsonAccountRepository(data_path or settings.owl_account_file)
+-    if backend == "json":
++    if application.state.account_backend == "json":
+         seed_demo_account(application)
+     application.state.secure_cookies = settings.owl_secure_cookies
+     application.state.learning = JsonLearningRepository(
+         settings.owl_learning_file
+         or (data_path or settings.owl_account_file).with_name("learning.json")
+     )
++
++
++def _configure_retrieval(application, engine):
++    settings = application.state.settings
++    application.state.retrieval = None
++    application.state.ingestion = None
++    if not settings.rag_enabled:
++        return
++    if engine is None:
++        raise ValueError("RAG_ENABLED requires PostgreSQL DATABASE_URL")
++    knowledge_repository = PostgresKnowledgeRepository(engine)
++    embedder = CompatibleEmbedder(settings)
++    application.state.retrieval = RetrievalService(knowledge_repository, embedder)
++    application.state.ingestion = IngestionService(knowledge_repository, embedder)
++
++
++def _configure_content(application, mongo_db, client):
+     if mongo_db is not None:
+         ensure_content_indexes(mongo_db)
+         application.state.mongo_client = client
+@@ -110,17 +134,8 @@
+     application.state.content_imports = ImportRepository(content_db)
+     application.state.questions = QuestionRepository(content_db)
+     application.state.content_usernames = [
+-        name.strip() for name in settings.content_usernames.split(",")
++        name.strip() for name in application.state.settings.content_usernames.split(",")
+     ]
+-    _configure_assistant(
+-        application, mongo_db, companion_repository, companion_content, companion_model,
+-    )
+-    application.include_router(router)
+-
+-    _configure_http(application)
+-    _configure_request_logging(application)
+-
+-    return application
+ 
+ 
+ def _application_lifespan(backend, mongo_db, engine, client):
+@@ -153,10 +168,12 @@
+     model = DeepSeekClient(settings)
+     application.state.agents = AgentDispatcher([AssessmentAgent(model)])
+     application.state.writing_feedback = WritingFeedbackAgent(model)
+-    assistant_repository = companion_repository if companion_repository is not None else (
+-        MongoCompanionRepository(mongo_db) if mongo_db is not None
+-        else UnavailableCompanionRepository()
+-    )
++    assistant_repository = companion_repository
++    if assistant_repository is None:
++        assistant_repository = (
++            MongoCompanionRepository(mongo_db) if mongo_db is not None
++            else UnavailableCompanionRepository()
++        )
+     application.state.companion = CompanionService(
+         assistant_repository,
+         companion_content if companion_content is not None else SamplePracticeContent(),
+@@ -199,9 +216,7 @@
+         if request.url.path.startswith("/api/v1/knowledge/"):
+             return JSONResponse(status_code=422, content={"detail": "知识库请求格式不正确。"})
+         # Never echo submitted password values in validation errors.
+-        if request.url.path.startswith("/api/v1/learning/") or request.url.path.startswith(
+-            "/api/v1/content/"
+-        ):
++        if request.url.path.startswith(("/api/v1/learning/", "/api/v1/content/")):
+             return JSONResponse(
+                 status_code=422, content={"detail": "学习请求格式不正确，请检查题目与答案后重试。"}
+             )
+--- before/app/db/repositories/learning.py
++++ after/app/db/repositories/learning.py
+@@ -54,6 +54,67 @@
+     return f"{identity}:{fingerprint(record['state'], PROMPT_VERSION)}"
+ 
+ 
++def _migrate_assessment_draft(state, quiz):
++    questions = get_quiz("assessment")["questions"]
++    current = quiz.get("current", 0)
++    if type(current) is not int or not 0 <= current < len(questions):
++        return
++    choices = {
++        q["id"]: answer for q, answer in zip(questions, quiz.get("answers", []), strict=False)
++    }
++    if quiz.get("selected") is not None:
++        choices[questions[current]["id"]] = quiz["selected"]
++    try:
++        validate_answers("assessment", choices, complete=False)
++    except ValueError:
++        return
++    state.setdefault("drafts", {}).setdefault(
++        "assessment",
++        {
++            "content_version": 1,
++            "current": current,
++            "answers": [
++                {"question_id": key, "selected_index": value} for key, value in choices.items()
++            ],
++        },
++    )
++
++
++def _migrate_assessment_result(record, quiz):
++    questions = get_quiz("assessment")["questions"]
++    answers = quiz.get("answers", [])
++    if len(answers) != len(questions):
++        return
++    try:
++        result = grade(
++            "assessment", {q["id"]: answer for q, answer in zip(questions, answers, strict=True)},
++        )
++    except ValueError:
++        return
++    result.update(
++        submission_id="legacy-assessment", epoch=0,
++        created_at=record.get("updated_at"), provenance="legacy_answers",
++    )
++    record["submissions"]["legacy-assessment"] = result
++
++
++def _validate_submission_replay(old, result, epoch):
++    if any(old.get(key) != value for key, value in result.items()):
++        raise UnitSubmissionConflict("同一次提交不能更改测验或答案，请重新练习。")
++    if result["kind"] == "assessment" and old["epoch"] != epoch:
++        raise UnitSubmissionConflict("这次前测已结束，请重新加载测验。")
++
++
++def _validate_submission_context(record, result):
++    active = latest_results(record)
++    diagnosed = "assessment" in active or pretest_result(record) is not None
++    if result["kind"] == "assessment":
++        if diagnosed or current_pretest(record):
++            raise ValueError("本次前测已经提交，请使用重新测评入口开始新一轮。")
++    elif not diagnosed or record["state"]["topic"] != result["topic"]:
++        raise ValueError("请先完成前测并确认当前测验对应的学习方向。")
++
++
+ class JsonLearningRepository(JsonFileStore):
+     @staticmethod
+     def migrate(record):
+@@ -65,49 +126,11 @@
+         record["assessment_epoch"] = 0
+         submissions = record.setdefault("submissions", {})
+         quiz = state.get("quiz", {})
+-        if state.get("content_version") == 1 and quiz.get("stage") == "quiz":
+-            questions = get_quiz("assessment")["questions"]
+-            choices = {
+-                q["id"]: answer
+-                for q, answer in zip(questions, quiz.get("answers", []), strict=False)
+-            }
+-            current = quiz.get("current", 0)
+-            if type(current) is int and 0 <= current < len(questions):
+-                if quiz.get("selected") is not None:
+-                    choices[questions[current]["id"]] = quiz["selected"]
+-                try:
+-                    validate_answers("assessment", choices, complete=False)
+-                    state.setdefault("drafts", {}).setdefault(
+-                        "assessment",
+-                        {
+-                            "content_version": 1,
+-                            "current": current,
+-                            "answers": [
+-                                {"question_id": key, "selected_index": value}
+-                                for key, value in choices.items()
+-                            ],
+-                        },
+-                    )
+-                except ValueError:
+-                    pass
+-        if state.get("content_version") == 1 and quiz.get("stage") == "result":
+-            questions = get_quiz("assessment")["questions"]
+-            answers = quiz.get("answers", [])
+-            if len(answers) == len(questions):
+-                try:
+-                    result = grade(
+-                        "assessment",
+-                        {q["id"]: answer for q, answer in zip(questions, answers, strict=True)},
+-                    )
+-                    result.update(
+-                        submission_id="legacy-assessment",
+-                        epoch=0,
+-                        created_at=record.get("updated_at"),
+-                        provenance="legacy_answers",
+-                    )
+-                    submissions["legacy-assessment"] = result
+-                except ValueError:
+-                    pass
++        if state.get("content_version") == 1:
++            if quiz.get("stage") == "quiz":
++                _migrate_assessment_draft(state, quiz)
++            elif quiz.get("stage") == "result":
++                _migrate_assessment_result(record, quiz)
+         for submission_id, old in record.pop("unit_submissions", {}).items():
+             if old.get("content_version") != CONTENT_VERSION:
+                 continue
+@@ -225,21 +248,12 @@
+             submissions = record["submissions"]
+             if submission_id in submissions:
+                 old = submissions[submission_id]
+-                if any(old.get(key) != value for key, value in result.items()):
+-                    raise UnitSubmissionConflict("同一次提交不能更改测验或答案，请重新练习。")
+-                if result["kind"] == "assessment" and old["epoch"] != record["assessment_epoch"]:
+-                    raise UnitSubmissionConflict("这次前测已结束，请重新加载测验。")
++                _validate_submission_replay(old, result, record["assessment_epoch"])
+                 return {"result": old, "progress": record}
+             if record["revision"] != revision:
+                 raise ProgressConflict
+             state = record["state"]
+-            active = latest_results(record)
+-            diagnosed = "assessment" in active or pretest_result(record) is not None
+-            if result["kind"] == "assessment":
+-                if diagnosed or current_pretest(record):
+-                    raise ValueError("本次前测已经提交，请使用重新测评入口开始新一轮。")
+-            elif not diagnosed or state["topic"] != result["topic"]:
+-                raise ValueError("请先完成前测并确认当前测验对应的学习方向。")
++            _validate_submission_context(record, result)
+             result.update(
+                 submission_id=submission_id,
+                 epoch=record["assessment_epoch"],

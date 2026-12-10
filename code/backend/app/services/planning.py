@@ -185,6 +185,31 @@ def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings)
 
 
 def accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
+    from types import SimpleNamespace
+
+    from app.db.mongo import transaction
+    from app.db.repositories.mongo_learning import MongoLearningRepository
+    from app.db.repositories.plans import PlanRepository
+    from app.db.repositories.preferences import PreferenceRepository
+
+    learning = app.state.learning
+    if not isinstance(learning, MongoLearningRepository):
+        return _accept(app, user_id, plan_id, body)
+
+    def commit(session):
+        context = SimpleNamespace(
+            state=SimpleNamespace(
+                learning=MongoLearningRepository(learning.db, session),
+                plans=PlanRepository(learning.db, session),
+                preferences=PreferenceRepository(learning.db, session),
+            )
+        )
+        return _accept(context, user_id, plan_id, body)
+
+    return transaction(learning.db, commit)
+
+
+def _accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
     plan = app.state.plans.get(user_id, plan_id)
     if plan is None:
         raise ApiError(404, "未找到该学习安排。", "plan_not_found")
@@ -238,9 +263,7 @@ def ensure_legacy(app, user_id: str) -> dict | None:
     if current:
         record = app.state.learning.get(user_id)
         diagnosis = current_diagnosis(record)
-        requires = bool(
-            diagnosis and diagnosis["epoch"] != current["source_versions"].get("epoch")
-        )
+        requires = bool(diagnosis and diagnosis["epoch"] != current["source_versions"].get("epoch"))
         return {
             "plan": public_plan(current),
             "candidate": _public_optional(app.state.plans.latest_candidate(user_id)),

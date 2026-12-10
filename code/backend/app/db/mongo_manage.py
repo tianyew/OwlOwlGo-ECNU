@@ -1,4 +1,4 @@
-"""MongoDB account CLI: init, import-json, import-postgres (users only)."""
+"""MongoDB migrations: unified init/check and explicit, repeatable historical imports."""
 
 import argparse
 import json
@@ -14,8 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
-from app.db.mongo import check_schema, initialize_schema, mongo_client, transaction
+from app.db.data_migration import import_learning, verify_learning
+from app.db.mongo import mongo_client, transaction
 from app.db.repositories.mongo_accounts import user_document
+from app.db.schema import check_schema, initialize_schema
 from app.db.session import database_engine
 
 
@@ -106,7 +108,13 @@ def import_postgres(db, engine, *, dry_run=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="Initialize versioned collections, validators and indexes")
+    commands.add_parser("init", help="Initialize all application collections and ordinary indexes")
+    commands.add_parser("check", help="Read-only verification of all application schemas")
+    for name in ("import-learning", "verify-learning"):
+        learning = commands.add_parser(name, help="Import/verify JSON learning history")
+        learning.add_argument("path", type=Path)
+        if name == "import-learning":
+            learning.add_argument("--dry-run", action="store_true")
     importer = commands.add_parser("import-json", help="Import users; retain UUIDs and hashes")
     importer.add_argument("path", type=Path)
     importer.add_argument("--dry-run", action="store_true")
@@ -120,7 +128,15 @@ def main():
         db = client[settings.mongodb_database]
         if args.command == "init":
             initialize_schema(db)
-            print("MongoDB account schema ready (version 1).")
+            print("MongoDB accounts, learning, content, companion and RAG schemas ready.")
+        elif args.command == "check":
+            check_schema(db)
+            print("All MongoDB collection schemas verified.")
+        elif args.command in {"import-learning", "verify-learning"}:
+            check_schema(db)
+            report = (import_learning(db, args.path, dry_run=args.dry_run)
+                      if args.command == "import-learning" else verify_learning(db, args.path))
+            print(json.dumps(report))
         else:
             check_schema(db)
             if args.command == "import-json":

@@ -365,6 +365,33 @@ def test_pending_retry_and_stale_question_are_isolated(assistant):
     assert current["question_states"][current["current_question_id"]]["hint_level"] == 0
 
 
+def test_pause_during_generation_prevents_stale_feedback_and_replays_pause(assistant):
+    client, _, store, model, _ = assistant
+    session = start(client).json()
+    pause_body = body(session, "pause")
+    path = ROOT + f"/practice-sessions/{session['session_id']}/events"
+    paused = []
+
+    def pause(evidence):
+        response = client.post(path, json=pause_body)
+        assert response.status_code == 200
+        paused.append(response.json())
+
+    model.hook = pause
+    response = event(client, session, "hint")
+    assert response.status_code == 409
+    assert response.json()["code"] == "stale_generation"
+    assert paused[0]["session"]["status"] == "paused"
+    replay = client.post(path, json=pause_body)
+    assert replay.status_code == 200
+    assert replay.json()["event_id"] == pause_body["event_id"]
+    assert replay.json()["session"]["revision"] == paused[0]["session"]["revision"]
+    assert len(model.calls) == 1
+    assert sorted(e["status"] for e in store.rows["companion_events"].values()) == [
+        "failed", "succeeded",
+    ]
+
+
 def test_formal_assessment_guards_before_and_after_generation(assistant):
     client, app, _, model, _ = assistant
     session = start(client).json()

@@ -1,0 +1,9 @@
+{
+  "case": "CR-01 picture_choice with image_paths_json=1",
+  "http_status": 500,
+  "expected": "Structured row issue or HTTP 422, not HTTP 500",
+  "exception": "TypeError",
+  "message": "'int' object is not iterable",
+  "baseline_exception": "TypeError",
+  "baseline_message": "'int' object is not iterable"
+}

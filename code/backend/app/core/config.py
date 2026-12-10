@@ -23,12 +23,15 @@ class Settings(BaseSettings):
     companion_model: str = ""
     companion_timeout: float = Field(default=45, ge=1, le=120)
     database_url: SecretStr = SecretStr("")
-    # auto preserves JSON fixtures; DATABASE_URL is only used by RAG/import tools.
+    # auto preserves JSON fixtures; DATABASE_URL is only used by explicit legacy/import tools.
     owl_account_backend: Literal["auto", "mongodb", "json"] = "auto"
     mongodb_uri: SecretStr = SecretStr("")
     mongodb_database: str = Field(default="owlowlgo", min_length=1)
     mongodb_timeout_ms: int = Field(default=5000, ge=100, le=30000)
     rag_enabled: bool = False
+    rag_backend: Literal["mongodb", "postgres"] = "mongodb"
+    rag_vector_index: str = Field(default="owl_knowledge_v1", pattern=r"^[a-zA-Z0-9_-]+$")
+    rag_publication_timeout: float = Field(default=20, ge=1, le=60)
     rag_ingest_user_ids: list[UUID] = Field(default_factory=list)
     rag_embedding_base_url: str = ""
     rag_embedding_api_key: SecretStr = SecretStr("")

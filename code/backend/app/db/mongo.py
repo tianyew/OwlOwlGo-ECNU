@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from pymongo import ASCENDING, MongoClient, timeout
+from pymongo import MongoClient, timeout
 from pymongo.database import Database
 from pymongo.errors import ConfigurationError, DuplicateKeyError
 from pymongo.read_concern import ReadConcern
@@ -171,37 +171,15 @@ def open_content_db(uri: str | None, database_name: str = DEFAULT_DB) -> tuple[o
 
 
 def ensure_content_indexes(database: Database) -> None:
-    database.learning_preferences.create_index("user_id", unique=True)
-    database.study_plans.create_index([("user_id", ASCENDING), ("status", ASCENDING)])
-    database.study_plans.create_index(
-        [("user_id", ASCENDING), ("request_id", ASCENDING), ("fingerprint", ASCENDING)]
-    )
-    database.study_plans.create_index(
-        [("user_id", ASCENDING), ("accept_request_id", ASCENDING)]
-    )
-    database.content_import_batches.create_index(
-        [("user_id", ASCENDING), ("request_id", ASCENDING)], unique=True
-    )
-    database.content_import_batches.create_index(
-        [("user_id", ASCENDING), ("fingerprint", ASCENDING)]
-    )
-    database.content_review_drafts.create_index("batch_id")
-    database.content_questions.create_index(
-        [("review_status", ASCENDING), ("published", ASCENDING)]
-    )
-    database.content_questions.create_index("batch_id")
-    database.content_questions.create_index("generation_id")
-    database.content_questions.create_index("author_id")
-    database.content_generations.create_index(
-        [("user_id", ASCENDING), ("request_id", ASCENDING)], unique=True
-    )
-    database.content_quiz_attempts.create_index(
-        [("user_id", ASCENDING), ("quiz_id", ASCENDING), ("status", ASCENDING)]
-    )
-    database.content_quiz_attempts.create_index(
-        [("user_id", ASCENDING), ("request_id", ASCENDING)]
-    )
-    database.content_units.create_index("topic_id")
+    """Initialize only the explicit offline mock; production uses schema.initialize_schema."""
+    from app.db.schema import CONTENT_INDEXES, index_name
+
+    for collection, definitions in CONTENT_INDEXES.items():
+        for spec in definitions:
+            database[collection].create_index(
+                spec["key"], name=index_name(spec),
+                **{key: value for key, value in spec.items() if key != "key"},
+            )
     _seed_units(database)
 
 

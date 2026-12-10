@@ -141,7 +141,7 @@ def submit(quiz_id, body, request, user):
         raise conflict(exc) from None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    if snapshot:
+    if snapshot and not repo.atomic_quiz_submission:
         request.app.state.questions.mark_submitted(user.id, quiz_id, response["result"])
     response["progress"] = repo.without_unit_history(response["progress"])
     return response
