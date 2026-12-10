@@ -198,6 +198,7 @@ def _configure_assistant(
         companion_content if companion_content is not None else SamplePracticeContent(),
         companion_model if companion_model is not None else CompanionModel(settings),
         lambda user_id: guard_learning(application.state.learning, user_id),
+        retrieval=application.state.retrieval,
     )
 
 

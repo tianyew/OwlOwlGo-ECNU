@@ -8,9 +8,11 @@ def guard_learning(repository, user_id):
     record = repository.get(user_id)
     state = record["state"]
     pretest = current_pretest(record)
+    # Merely browsing/restarting a quiz can leave a draft with no answer attempt.
+    started_draft = any(draft.get("answers") for draft in state.get("drafts", {}).values())
     if (
         (pretest and pretest.get("result") is None)
-        or state.get("drafts")
+        or started_draft
         or (state.get("quiz", {}).get("stage") == "quiz" and not state["quiz"].get("submitted"))
         or any(a.get("status") == "active" for a in record.get("attempts", {}).values())
     ):

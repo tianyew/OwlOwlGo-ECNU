@@ -130,6 +130,7 @@ const companionContext = computed<CompanionContext>(() => {
       : outcome.value === 'final' ? 'report' : 'lesson';
   }
   const unit = scene === 'lesson' ? plan.value?.units[openedUnit.value] : undefined;
+  const unitDraft = unit ? state.value.drafts[unit.quiz_id] : undefined;
   const quiz = companionQuiz.value?.quizId === companionQuizId.value ? companionQuiz.value : null;
   const submitted = quiz?.submitted ?? false;
   const result = quiz && submitted ? results.value[quiz.quizId] : undefined;
@@ -145,7 +146,8 @@ const companionContext = computed<CompanionContext>(() => {
     key: `${scene}:${unit?.id ?? ''}:${quiz?.question.id ?? companionQuizId.value ?? ''}:${submitted ? result?.submission_id ?? 'result' : 'practice'}`,
     scene, label: unit ? `${labels.lesson} · ${unit.title}` : labels[scene], signedIn: signedIn.value,
     unitId: unit?.id, contentVersion: 1,
-    formal: scene === 'assessment' || scene === 'posttest' || Boolean(unit && state.value.drafts[unit.quiz_id]),
+    formal: scene === 'assessment' || scene === 'posttest'
+      || Boolean(unitDraft && unitDraft.answers.length > 0),
     lesson: unit ? { title: unit.title, goal: unit.goal, grammar: unit.grammar, example: unit.example, words: unit.words } : undefined,
     question: quiz?.question, submitted,
     mistakes: review.flatMap(item => item.items.filter(q => !q.is_correct).map(q => ({

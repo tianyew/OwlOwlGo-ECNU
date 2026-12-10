@@ -4,6 +4,12 @@ export interface AssistantFeedback {
   text: string; level: number; source: 'ai' | 'template'; reason: string;
   model: string | null; prompt_version: string; policy_version: string;
   template_version: string | null; content_kind: string;
+  retrieval?: {
+    status: 'used' | 'not_used' | 'disabled' | 'empty' | 'filtered' | 'unavailable';
+    reason: string | null;
+    sources: { chunk_id: string; document_id: string; title: string; source: string;
+      license: string; content_version: number; score: number }[];
+  };
 }
 export interface AssistantQuestion {
   id: string; version: number; prompt: string; options: string[]; knowledge_points: string[];

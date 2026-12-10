@@ -4,7 +4,7 @@ import { createApp, h, reactive, type App } from 'vue';
 import StudyCompanion from '../src/features/companion/StudyCompanion.vue';
 import LearningJourney from '../src/features/assessment/LearningJourney.vue';
 import type { CompanionContext } from '../src/features/companion/demo';
-import { companionApi, type AssistantSession, type PracticeEventBody } from '../src/shared/api/companion';
+import { companionApi, type AssistantFeedback, type AssistantSession, type PracticeEventBody } from '../src/shared/api/companion';
 import { learningApi } from '../src/shared/api/learning';
 import { AuthError } from '../src/shared/api/auth';
 import { click, installLearning, settle, topics, withAssessment } from './learning-fixtures';
@@ -43,6 +43,19 @@ function result(body: PracticeEventBody, source: 'ai' | 'template' = 'ai') {
   return { event_id: body.event_id, session: clone(session), feedback, pending: false };
 }
 function panel() { return document.body.querySelector('.study-companion') as HTMLElement; }
+function ragResult(body: PracticeEventBody, status: 'used' | 'empty' | 'unavailable') {
+  const value = result(body);
+  const feedback: AssistantFeedback = { ...value.feedback!, retrieval: {
+    status, reason: null, sources: status !== 'used' ? [] : [{
+      chunk_id: 'teaching:v1:0', document_id: 'teaching', title: '礼貌问路教学资料',
+      source: '团队课程资料', license: '项目内使用', content_version: 1, score: 0.9,
+    }],
+  } };
+  value.session.events.at(-1)!.feedback = feedback;
+  value.session.question_states[body.question_id].last_feedback = feedback;
+  stored = value.session;
+  return { ...value, feedback };
+}
 function dialog() { return panel().querySelector('[role="dialog"]') as HTMLElement; }
 function editor() { return panel().querySelector('textarea') as HTMLTextAreaElement; }
 async function mount(context = contextFixture()) {
@@ -84,6 +97,27 @@ it('requests lesson teaching and labels AI and fallback responses', async () => 
   await click(dialog(), '换个例句');
   expect(dialog().querySelector('.companion-message-assistant:last-child')?.textContent).toContain('备用提示');
   expect(dialog().textContent).not.toContain('交互示例');
+});
+
+it('displays saved RAG citations and restores them without another generation', async () => {
+  vi.mocked(companionApi.event).mockImplementation(async (_, body) => ragResult(body, 'used'));
+  await mount(); await open(); await click(dialog(), '讲讲本课句型');
+  expect(dialog().textContent).toContain('参考资料 · 1 条');
+  expect(dialog().textContent).toContain('礼貌问路教学资料');
+  expect(dialog().textContent).toContain('团队课程资料 · 第 1 版');
+  expect(dialog().querySelector('.companion-sources')?.tagName).toBe('DETAILS');
+  (dialog().querySelector('[aria-label="收起 AI 伴学"]') as HTMLButtonElement).click();
+  await settle(); await open();
+  expect(dialog().textContent).toContain('礼貌问路教学资料');
+  expect(companionApi.event).toHaveBeenCalledOnce();
+});
+
+it.each(['empty', 'unavailable'] as const)('distinguishes RAG %s from cited teaching', async status => {
+  vi.mocked(companionApi.event).mockImplementation(async (_, body) => ragResult(body, status));
+  await mount(); await open(); await click(dialog(), '讲讲本课句型');
+  expect(dialog().textContent).toContain(status === 'empty' ? '知识库暂无匹配资料' : '知识库暂不可用');
+  expect(dialog().querySelector('.companion-sources')).toBeNull();
+  expect(dialog().textContent).toContain('结合本课内容');
 });
 
 it('runs ungraded practice and requires an explicit complete-explanation action', async () => {
@@ -164,6 +198,21 @@ it('leaves progress and formal grading untouched in the journey', async () => {
   await open(); await click(dialog(), '换个例句');
   expect(JSON.stringify(store.saved)).toBe(before); expect(learningApi.save).toHaveBeenCalledTimes(saved);
   expect(learningApi.submit).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])('allows course chat with an unanswered draft at page %s and blocks after an answer', async current => {
+  const store = installLearning(); withAssessment(store.saved, 'travel'); store.saved.state.onboarding_complete = true;
+  store.saved.state.drafts['unit-travel-0'] = { content_version: 1, current, answers: [] };
+  app = createApp(LearningJourney, { userId: 'assistant-tester' }); app.mount(host); await settle();
+  await click(host, '继续学习'); await open();
+  expect(editor()).not.toBeNull();
+  expect(dialog().textContent).not.toContain('正式测验中暂不提供解题帮助');
+  await click(dialog(), '讲讲本课句型');
+  expect(companionApi.event).toHaveBeenCalledOnce();
+  (host.querySelector('.practice-question input[type="radio"]') as HTMLInputElement).click();
+  await settle();
+  expect(dialog().textContent).toContain('正式测验中暂不提供解题帮助');
+  expect(editor()).toBeNull();
 });
 
 it('lets a learner continue after a confirmed generation failure without a fallback', async () => {

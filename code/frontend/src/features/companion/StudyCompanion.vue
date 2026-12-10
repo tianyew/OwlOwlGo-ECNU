@@ -57,7 +57,15 @@ watch(busy, async value => {
           <div class="companion-messages" role="log" aria-label="伴学对话" aria-live="polite" tabindex="0">
             <template v-for="message in messages" :key="message.id">
               <article class="companion-message companion-message-user"><span class="companion-message-author">你</span><p>{{ message.question }}</p></article>
-              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }} · 帮助级别 {{ message.feedback.level }}</span><p>{{ message.feedback.text }}</p></article>
+              <article class="companion-message companion-message-assistant"><span class="companion-message-author">小鸮 · {{ message.feedback.source === 'ai' ? 'AI 生成' : '备用提示' }} · 帮助级别 {{ message.feedback.level }}</span><p>{{ message.feedback.text }}</p>
+                <details v-if="message.feedback.retrieval?.status === 'used' && message.feedback.retrieval.sources.length" class="companion-sources">
+                  <summary>参考资料 · {{ message.feedback.retrieval.sources.length }} 条</summary>
+                  <ul><li v-for="source in message.feedback.retrieval.sources" :key="source.chunk_id"><strong>{{ source.title }}</strong><br>{{ source.source }} · 第 {{ source.content_version }} 版</li></ul>
+                </details>
+                <small v-else-if="message.feedback.retrieval?.status === 'empty'" class="companion-rag-note">知识库暂无匹配资料，本次依据当前课程回答。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'unavailable'" class="companion-rag-note">知识库暂不可用，本次依据当前课程回答。</small>
+                <small v-else-if="message.feedback.retrieval?.status === 'filtered'" class="companion-rag-note">本次依据适合当前帮助级别的课程内容回答。</small>
+              </article>
             </template>
           </div>
           <p v-if="allowed && (busy || session?.pending_event)" role="status">{{ session?.pending_event || pending ? '正在确认生成结果…' : '正在读取练习记录…' }}</p>
@@ -82,6 +90,10 @@ watch(busy, async value => {
 </template>
 
 <style scoped>
+.companion-sources, .companion-rag-note { display: block; margin-top: 7px; font-size: 11px; line-height: 1.6; color: #657386; overflow-wrap: anywhere; }
+.companion-sources summary { cursor: pointer; }
+.companion-sources ul { padding-left: 18px; }
+.companion-sources li { margin: 7px 0; }
 .companion-notice { padding: 10px 16px; background: #f4f9ff; color: #456; font-size: 12px; line-height: 1.6; }
 .companion-preferences { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; font-size: 12px; }
 .companion-preferences small { color: #657386; }
