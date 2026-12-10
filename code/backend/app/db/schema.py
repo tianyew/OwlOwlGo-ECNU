@@ -117,7 +117,21 @@ RAG = {
         "indexes": [index([("document_id", 1), ("generation", 1), ("ordinal", 1)], unique=True)],
     },
 }
-MODULES = {"learning": LEARNING, "content": CONTENT, "rag": RAG}
+LESSONS = {
+    "generated_lessons": {
+        "validator": document_schema({
+            "_id": {"bsonType": "string", "pattern": r"^[0-9a-f]{64}$"},
+            "user_id": {"bsonType": "string"},
+            "schema_version": {"enum": [1]},
+            "status": {"enum": ["running", "ready", "failed"]},
+            "source": {"bsonType": "object"},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+        }),
+        "indexes": [index([("user_id", 1), ("source.plan_id", 1), ("source.unit_id", 1)])],
+    },
+}
+MODULES = {"learning": LEARNING, "content": CONTENT, "rag": RAG, "lessons": LESSONS}
 
 
 def digest(definition):

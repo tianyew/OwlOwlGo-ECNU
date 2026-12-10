@@ -5,7 +5,7 @@
 
 OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，目标是根据作答表现调整任务难度，并在合适时机提供渐进提示与讲解。项目采用 Vue 3 + TypeScript 前端和 Python + FastAPI 后端。
 
-**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、8 题拼音声调前测、4 个方向共 20 个单元、每个方向 10 题后测，以及基于真实作答的七维 × 六层证据画像。题库与课程由后端统一提供，登录用户的草稿、判分、完成记录和分析保存在 JSON 文件中。DeepSeek 可选用于前测建议，配置见[学习分析说明](docs/software/learning-agent.md)。操作与验收见[完整学习链路](docs/software/server-unit-demo.md)。RAG 基础检索模块已实现、默认关闭；LangGraph 和动态课程生成仍待实现。**账号已接入MongoDB，PostgreSQL版账号实现已删除**；RAG仍使用pgvector，学习仍为JSON。目标见[MongoDB接入计划](docs/software/mongodb-integration-plan.md)，账号运行见[账号说明](docs/software/accounts.md)。
+**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、16 题中文读写前测（兼容旧版 8 题拼音前测）、4 个方向共 20 个单元、方向后测、规则学习安排及七维 × 六层证据画像。接受计划后，首次进入单元可根据前测和学习目标生成课程正文，校验后保存并展示，详见[个性化课程正文](docs/software/generated-lessons.md)。正式小测独立由题库和服务端判分提供。默认业务存储已统一为 MongoDB，RAG 支持 MongoDB Vector Search，迁移和运行见[迁移说明](docs/software/mongodb-migration-runbook.md)。RAG 尚未接入课程规划、正文生成及伴学；LangGraph 尚未实现。账号运行见[账号说明](docs/software/accounts.md)。
 
 ## 快速开始
 

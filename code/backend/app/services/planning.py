@@ -115,6 +115,7 @@ def propose(app, user_id: str, body: ProposalRequest) -> dict:
     candidate = {
         "topic_id": body.topic_id,
         "goal": preferences.goal,
+        "self_reported_level": preferences.self_reported_level,
         "daily_minutes": preferences.daily_minutes,
         "source_versions": {
             "diagnosis_id": diagnosis["diagnosis_id"],

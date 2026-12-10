@@ -128,7 +128,7 @@ def main():
         db = client[settings.mongodb_database]
         if args.command == "init":
             initialize_schema(db)
-            print("MongoDB accounts, learning, content, companion and RAG schemas ready.")
+            print("MongoDB accounts, learning, content, lessons, companion and RAG schemas ready.")
         elif args.command == "check":
             check_schema(db)
             print("All MongoDB collection schemas verified.")

@@ -31,6 +31,7 @@ from app.db.repositories.companion import (
 from app.db.repositories.content_imports import ImportRepository
 from app.db.repositories.knowledge import PostgresKnowledgeRepository
 from app.db.repositories.learning import JsonLearningRepository
+from app.db.repositories.lessons import LessonRepository
 from app.db.repositories.mongo_accounts import MongoAccountRepository
 from app.db.repositories.mongo_knowledge import MongoKnowledgeRepository
 from app.db.repositories.mongo_learning import MongoLearningRepository
@@ -146,6 +147,7 @@ def _configure_content(application, mongo_db, client):
     application.state.plans = PlanRepository(content_db)
     application.state.content_imports = ImportRepository(content_db)
     application.state.questions = QuestionRepository(content_db)
+    application.state.lessons = LessonRepository(content_db)
     application.state.content_usernames = [
         name.strip() for name in application.state.settings.content_usernames.split(",")
     ]
