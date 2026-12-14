@@ -1,7 +1,41 @@
-include:
-  - compose.mongodb.yaml
-
+# Application and MongoDB Vector Search; use service names for partial startup.
+# Run from the repository root with --env-file .env.
 services:
+  mongodb-vector:
+    image: mongodb/mongodb-atlas-local@sha256:7320595f400f078dd2535732e4e046b5a32d84fdc66cd483e210e6fc02aeddaa
+    hostname: mongodb-vector
+    environment:
+      MONGODB_INITDB_ROOT_USERNAME: owl_admin
+      MONGODB_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
+      DO_NOT_TRACK: '1'
+    ports:
+      - '127.0.0.1:${MONGO_VECTOR_PORT:-27018}:27017'
+    volumes:
+      - vector_data:/data/db
+      - vector_config:/data/configdb
+      - vector_search:/data/mongot
+      - ./mongo/vector-init.js:/docker-entrypoint-initdb.d/01-app.js:ro
+    restart: unless-stopped
+  mongodb-vector-init:
+    build:
+      context: ..
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    env_file:
+      - path: ../.env
+        required: false
+      - path: ../code/backend/.env
+        required: false
+    environment:
+      MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD}@mongodb-vector:27017/${MONGODB_DATABASE:-owlowlgo}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
+      RAG_BACKEND: mongodb
+    command: ["python", "-m", "app.services.knowledge_cli", "init"]
+    depends_on:
+      mongodb-vector:
+        condition: service_healthy
+
   frontend:
     build:
       context: ..
@@ -19,32 +53,13 @@ services:
       - path: ../code/backend/.env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://owlowlgo:${POSTGRES_PASSWORD:-owlowlgo}@database:5432/owlowlgo
       OWL_ACCOUNT_BACKEND: mongodb
-      MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in root .env}@mongodb:27017/${MONGODB_DATABASE:-owlowlgo}?replicaSet=owl-rs
+      RAG_BACKEND: mongodb
+      MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in root .env}@mongodb-vector:27017/${MONGODB_DATABASE:-owlowlgo}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
     depends_on:
-      mongodb-init:
+      mongodb-vector-init:
         condition: service_completed_successfully
-    volumes:
-      - account_data:/app/local-data
-
-  database:
-    profiles: ["postgres"]
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: owlowlgo
-      POSTGRES_USER: owlowlgo
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-owlowlgo}
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U owlowlgo -d owlowlgo"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
 
   gateway:
     image: nginx:1.27-alpine
@@ -57,6 +72,6 @@ services:
       - backend
 
 volumes:
-  account_data:
-  postgres_data:
-
+  vector_data:
+  vector_config:
+  vector_search:

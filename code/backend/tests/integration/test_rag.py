@@ -120,7 +120,7 @@ def test_enabled_app_returns_persisted_sources(rag_db, tmp_path):
     IngestionService(PostgresKnowledgeRepository(rag_db), FakeEmbedder()).ingest(doc())
     settings = Settings(
         _env_file=None, database_url=rag_db.url.render_as_string(hide_password=False),
-        rag_enabled=True, owl_account_backend="json",
+        rag_enabled=True, rag_backend="postgres", owl_account_backend="json",
         owl_account_file=tmp_path / "accounts.json",
         owl_learning_file=tmp_path / "learning.json",
         owl_log_file=tmp_path / "app.log",
@@ -143,7 +143,7 @@ def test_mongo_accounts_can_use_existing_postgres_rag(rag_db, mongo_database):
     # RAG must not require the old PostgreSQL account schema to be initialized.
     IngestionService(PostgresKnowledgeRepository(rag_db), FakeEmbedder()).ingest(doc())
     settings = Settings(_env_file=None, **{
-        **settings.model_dump(), "rag_enabled": True,
+        **settings.model_dump(), "rag_enabled": True, "rag_backend": "postgres",
         "database_url": rag_db.url.render_as_string(hide_password=False),
     })
     app = create_app(settings=settings)
@@ -277,7 +277,7 @@ def test_http_ingest_search_update_and_failure_preserves_previous_version(rag_db
 
     settings = Settings(
         _env_file=None, database_url=rag_db.url.render_as_string(hide_password=False),
-        rag_enabled=True, owl_account_backend="json",
+        rag_enabled=True, rag_backend="postgres", owl_account_backend="json",
         owl_account_file=tmp_path / "accounts.json",
         owl_learning_file=tmp_path / "learning.json",
         owl_log_file=tmp_path / "app.log",

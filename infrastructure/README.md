@@ -1,9 +1,22 @@
-# Infrastructure
+# 运行环境
 
-目标部署为frontend、backend、gateway与MongoDB副本集；RAG使用MongoDB Vector Search，另配置兼容搜索组件或托管服务。`docker/`保存镜像定义，`nginx/`保存代理配置，`deployment/`保存发布与恢复约定。
+统一使用 `compose.yaml`，包含五个服务：`mongodb-vector`（MongoDB + mongot）、`mongodb-vector-init`（集合与搜索索引初始化）、`backend`、`frontend`、`gateway`。API 等待初始化成功后启动。
 
-`compose.yaml` 默认使用MongoDB账号，通过 `include` 引入可单独运行的 `compose.mongodb.yaml`（建议Docker Compose 2.24.4+，RAG覆盖文件使用 `!reset`）。后者包含成员keyfile、单节点副本集、管理员/应用用户、可写主节点健康检查及账号schema初始化。MongoDB卷与旧PostgreSQL卷独立，旧数据必须显式导入。启动步骤见[账号说明](../docs/software/accounts.md)。
+根目录 `.env` 设置 `MONGO_ROOT_PASSWORD`、`MONGO_APP_PASSWORD`；数据库端口 `MONGO_VECTOR_PORT` 默认 27018，仅绑定本机。三个持久化卷分别保存数据库、配置和搜索索引。现有服务名和卷名保持一致，可继续使用已迁移的数据。
 
-根目录 `.env` 设置不同的 `MONGO_ROOT_PASSWORD`、`MONGO_APP_PASSWORD`（建议随机十六进制）及可选 `MONGO_PORT`、`MONGODB_DATABASE`。端口仅绑定本机，API等待副本集和schema初始化成功。单节点副本集用于本地开发，不具备多节点容灾。
+在仓库根目录执行：
 
-旧PostgreSQL服务保留在 `postgres` profile；`compose.rag.yaml` 启用该服务并换为pgvector镜像，RAG还需显式初始化与配置，尚未迁移MongoDB。不要将旧卷挂给MongoDB或用删除卷作为迁移步骤。完整顺序见[MongoDB计划](../docs/software/mongodb-integration-plan.md)。
+```bash
+# 完整应用
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --build
+
+# 本机运行前后端时，只启动数据库
+docker compose --env-file .env -f infrastructure/compose.yaml up -d mongodb-vector
+
+# 数据库及统一初始化任务
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --build mongodb-vector-init
+```
+
+旧 PostgreSQL、普通 MongoDB 的 Compose 配置和旧副本集引导脚本已移除；修改配置文件不会删除旧数据卷。`mongo/vector-init.js` 仍负责新数据库首次启动时创建应用账号。
+
+这是一套本地开发环境，不具备多节点容灾。历史数据不会由 Compose 自动导入；运行、恢复和本机迁移状态见[迁移运行说明](../docs/software/mongodb-migration-runbook.md)。不要使用 `down -v` 重启已有数据库。

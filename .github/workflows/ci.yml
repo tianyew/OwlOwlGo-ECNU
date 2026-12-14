@@ -58,7 +58,8 @@ jobs:
           --health-retries 10
     env:
       OWL_TEST_DATABASE_URL: postgresql+psycopg://owlowlgo:test-only-password@127.0.0.1:5432/owlowlgo_test
-      OWL_TEST_MONGODB_URI: mongodb://127.0.0.1:27028/?replicaSet=owl-test-rs&directConnection=true
+      OWL_TEST_MONGODB_URI: mongodb://127.0.0.1:27028/?directConnection=true
+      OWL_TEST_VECTOR_URI: mongodb://127.0.0.1:27028/?directConnection=true
     defaults:
       run:
         working-directory: code/backend
@@ -71,21 +72,16 @@ jobs:
         run: python -m compileall app tests
       - name: Install backend dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Start isolated MongoDB replica set
+      - name: Start isolated MongoDB with Vector Search
         run: |
-          docker run -d --name owl-auth-mongo-test -p 127.0.0.1:27028:27017 mongo:8.0 --replSet owl-test-rs --bind_ip_all
-          for attempt in $(seq 1 30); do
-            if docker exec owl-auth-mongo-test mongosh --quiet --eval 'db.runCommand({ping:1})'; then break; fi
-            sleep 1
-          done
-          docker exec owl-auth-mongo-test mongosh --quiet --eval 'rs.initiate({_id:"owl-test-rs",members:[{_id:0,host:"localhost:27017"}]})'
-          for attempt in $(seq 1 30); do
-            if docker exec owl-auth-mongo-test mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; then exit 0; fi
-            sleep 1
+          docker run -d --name owl-auth-mongo-test --hostname owl-auth-mongo-test -e DO_NOT_TRACK=1 -p 127.0.0.1:27028:27017 mongodb/mongodb-atlas-local@sha256:7320595f400f078dd2535732e4e046b5a32d84fdc66cd483e210e6fc02aeddaa
+          for attempt in $(seq 1 90); do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' owl-auth-mongo-test)" = "healthy" ]; then exit 0; fi
+            sleep 2
           done
           exit 1
-      - name: Test backend including MongoDB and PostgreSQL
-        run: python -m pytest -q --mongo
+      - name: Test backend including MongoDB, Vector Search and legacy PostgreSQL
+        run: python -m pytest -q --mongo --vector
       - name: Lint backend
         run: ruff check app tests
 

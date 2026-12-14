@@ -1,4 +1,4 @@
-﻿"""Planning copy accepts scope disclaimers, while keeping references and claims strict."""
+"""Planning copy accepts scope disclaimers, while keeping references and claims strict."""
 
 import json
 

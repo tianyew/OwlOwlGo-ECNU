@@ -1,0 +1,93 @@
+{
+  "before": {
+    "app/services/companion.py": {
+      "analysis_started": "2026-12-03 08:55:10.655",
+      "issues_in_analysis": 1,
+      "analyzed_files": [
+        "app/services/companion.py"
+      ]
+    },
+    "app/domain/content/import_validation.py": {
+      "analysis_started": "2026-12-03 08:56:29.847",
+      "issues_in_analysis": 3,
+      "analyzed_files": [
+        "app/domain/content/import_validation.py"
+      ]
+    },
+    "app/main.py": {
+      "analysis_started": "2026-12-03 08:57:00.997",
+      "issues_in_analysis": 3,
+      "analyzed_files": [
+        "app/main.py"
+      ]
+    },
+    "app/schemas/learning.py": {
+      "analysis_started": "2026-12-03 08:57:08.619",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/schemas/learning.py"
+      ]
+    },
+    "app/db/repositories/learning.py": {
+      "analysis_started": "2026-12-03 08:56:45.770",
+      "issues_in_analysis": 2,
+      "analyzed_files": [
+        "app/db/repositories/learning.py"
+      ]
+    },
+    "app/integrations/llm/companion.py": {
+      "analysis_started": "2026-12-03 08:57:15.717",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/integrations/llm/companion.py"
+      ]
+    }
+  },
+  "after": {
+    "app/services/companion.py": {
+      "analysis_started": "2026-12-03 09:00:47.034",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/domain/content/import_validation.py",
+        "app/services/companion.py"
+      ]
+    },
+    "app/domain/content/import_validation.py": {
+      "analysis_started": "2026-12-03 09:00:47.034",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/domain/content/import_validation.py",
+        "app/services/companion.py"
+      ]
+    },
+    "app/main.py": {
+      "analysis_started": "2026-12-03 09:03:19.420",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/main.py"
+      ]
+    },
+    "app/schemas/learning.py": {
+      "analysis_started": "2026-12-03 08:57:08.619",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/schemas/learning.py"
+      ]
+    },
+    "app/db/repositories/learning.py": {
+      "analysis_started": "2026-12-03 09:01:31.078",
+      "issues_in_analysis": 1,
+      "analyzed_files": [
+        "app/main.py",
+        "app/db/repositories/learning.py"
+      ]
+    },
+    "app/integrations/llm/companion.py": {
+      "analysis_started": "2026-12-03 08:57:15.717",
+      "issues_in_analysis": 0,
+      "analyzed_files": [
+        "app/integrations/llm/companion.py"
+      ]
+    }
+  }
+}

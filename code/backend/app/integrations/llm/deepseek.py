@@ -8,7 +8,9 @@ from app.core.config import Settings
 
 
 class AnalysisUnavailable(Exception):
-    pass
+    def __init__(self, message="学习建议暂不可用，请稍后重试。", *, reason="provider_unavailable"):
+        self.reason = reason
+        super().__init__(message)
 
 
 class DeepSeekClient:
@@ -18,7 +20,7 @@ class DeepSeekClient:
     def complete(self, system_prompt: str, evidence: dict, *, max_tokens: int) -> str:
         key = self.settings.deepseek_api_key.get_secret_value().strip()
         if not key:
-            raise AnalysisUnavailable("学习建议暂不可用，请稍后重试。")
+            raise AnalysisUnavailable(reason="not_configured")
         try:
             with httpx.Client(timeout=self.settings.deepseek_timeout) as client:
                 response = client.post(
@@ -36,15 +38,21 @@ class DeepSeekClient:
                         "stream": False,
                     },
                 )
+                if response.status_code == 429:
+                    raise AnalysisUnavailable(reason="rate_limited")
                 response.raise_for_status()
                 choice = response.json()["choices"][0]
                 if choice.get("finish_reason") != "stop":
-                    raise ValueError("Incomplete response")
+                    raise AnalysisUnavailable(reason="incomplete_response")
                 content = choice["message"]["content"]
                 if not isinstance(content, str) or not content.strip():
                     raise ValueError("Empty response")
                 return content
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        except httpx.TimeoutException:
+            raise AnalysisUnavailable(reason="timeout") from None
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise AnalysisUnavailable(reason="invalid_response") from None
+        except httpx.HTTPError:
             # Never return upstream bodies, headers, API keys or raw model errors.
             raise AnalysisUnavailable(
                 "学习建议暂不可用，请稍后重试。"

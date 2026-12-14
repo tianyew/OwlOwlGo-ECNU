@@ -190,6 +190,25 @@ def inspect_zip(raw: bytes) -> set[str]:
 def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
     issues: list[RowIssue] = []
 
+    _check_required(index, row, issues)
+    standard = REGISTERED.get((row.get("standard_id") or "").strip())
+    if standard is None:
+        issues.append(RowIssue(index, "standard_id", "不是已登记的大纲版本。"))
+        return issues
+    if (row.get("level") or "").strip() not in standard["levels"]:
+        issues.append(RowIssue(index, "level", "等级不在已登记范围内。"))
+    if (row.get("skill") or "").strip() not in standard["skills"]:
+        issues.append(RowIssue(index, "skill", "技能不在已登记范围内。"))
+    question_type = (row.get("question_type") or "").strip()
+    if question_type not in standard["question_types"]:
+        issues.append(RowIssue(index, "question_type", "题型不在已登记范围内。"))
+    _check_choices(index, row, question_type, issues)
+    _check_mapping(index, row, issues)
+    _check_assets(index, row, zip_names, question_type, issues)
+    return issues
+
+
+def _check_required(index, row, issues):
     def need(column: str, label: str):
         if not (row.get(column) or "").strip():
             issues.append(RowIssue(index, column, f"{label}不能为空。"))
@@ -215,17 +234,14 @@ def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
             raise ValueError
     except ValueError:
         issues.append(RowIssue(index, "version", "版本须为正整数。"))
-    standard = REGISTERED.get((row.get("standard_id") or "").strip())
-    if standard is None:
-        issues.append(RowIssue(index, "standard_id", "不是已登记的大纲版本。"))
-        return issues
-    if (row.get("level") or "").strip() not in standard["levels"]:
-        issues.append(RowIssue(index, "level", "等级不在已登记范围内。"))
-    if (row.get("skill") or "").strip() not in standard["skills"]:
-        issues.append(RowIssue(index, "skill", "技能不在已登记范围内。"))
-    question_type = (row.get("question_type") or "").strip()
-    if question_type not in standard["question_types"]:
-        issues.append(RowIssue(index, "question_type", "题型不在已登记范围内。"))
+
+
+def _check_choices(index, row, question_type, issues):
+    options = _check_options(index, row, question_type, issues)
+    _check_answer(index, row, question_type, options, issues)
+
+
+def _check_options(index, row, question_type, issues):
     options: list = []
     if question_type in CHOICE_TYPES or (row.get("options_json") or "").strip():
         try:
@@ -233,9 +249,13 @@ def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
             too_short = question_type in CHOICE_TYPES and len(options) < 2
             if not isinstance(options, list) or too_short:
                 raise ValueError
-        except (ValueError, TypeError, json.JSONDecodeError):
+        except (ValueError, TypeError):
             issues.append(RowIssue(index, "options_json", "选项须为至少两项的 JSON 数组。"))
             options = []
+    return options
+
+
+def _check_answer(index, row, question_type, options, issues):
     if question_type in CHOICE_TYPES or (row.get("answer_json") or "").strip():
         try:
             answer = json.loads(row.get("answer_json") or "")
@@ -247,6 +267,9 @@ def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
                 issues.append(RowIssue(index, "answer_json", "正确答案不在选项中。"))
     elif not (row.get("answer_json") or "").strip():
         issues.append(RowIssue(index, "answer_json", "答案不能为空。"))
+
+
+def _check_mapping(index, row, issues):
     mapping_status = (row.get("hsk_mapping_status") or "").strip()
     if mapping_status and mapping_status not in {"ai_estimated", "unmapped", "calibrated"}:
         issues.append(RowIssue(index, "hsk_mapping_status", "HSK 映射状态无效。"))
@@ -254,6 +277,9 @@ def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
         raw_level = (row.get(bound) or "").strip()
         if raw_level and raw_level not in {str(level) for level in range(1, 7)}:
             issues.append(RowIssue(index, bound, "HSK 候选等级须为 1–6。"))
+
+
+def _check_assets(index, row, zip_names, question_type, issues):
     if question_type == "listening_choice":
         audio = (row.get("audio_path") or "").strip()
         if not audio:
@@ -261,14 +287,22 @@ def _check_row(index: int, row: dict, zip_names: set[str]) -> list[RowIssue]:
         elif audio not in zip_names:
             issues.append(RowIssue(index, "audio_path", "音频文件不在素材包中。"))
     if question_type == "picture_choice":
-        try:
-            images = json.loads(row.get("image_paths_json") or "[]")
-        except json.JSONDecodeError:
-            images = []
-            issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
-        if not images:
-            issues.append(RowIssue(index, "image_paths_json", "图片题缺少图片素材。"))
-        for path in images:
-            if path not in zip_names:
-                issues.append(RowIssue(index, "image_paths_json", "图片文件不在素材包中。"))
-    return issues
+        _check_images(index, row, zip_names, issues)
+
+
+def _check_images(index, row, zip_names, issues):
+    try:
+        images = json.loads(row.get("image_paths_json") or "[]")
+    except json.JSONDecodeError:
+        images = []
+        issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
+    if not isinstance(images, list):
+        issues.append(RowIssue(index, "image_paths_json", "图片路径须为 JSON 数组。"))
+        return
+    if not images:
+        issues.append(RowIssue(index, "image_paths_json", "图片题缺少图片素材。"))
+    for path in images:
+        if not isinstance(path, str) or not path.strip():
+            issues.append(RowIssue(index, "image_paths_json", "图片路径须为非空字符串。"))
+        elif path not in zip_names:
+            issues.append(RowIssue(index, "image_paths_json", "图片文件不在素材包中。"))

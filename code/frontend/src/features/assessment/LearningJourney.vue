@@ -11,6 +11,7 @@ import PretestHistory from '../pretest/PretestHistory.vue';
 import { readingLabel } from '../../shared/api/pretest';
 import HomeDashboard from '../home/HomeDashboard.vue';
 import ServerUnitQuiz from './ServerUnitQuiz.vue';
+import GeneratedLesson from './GeneratedLesson.vue';
 import LearningAnalysis from './LearningAnalysis.vue';
 import LearnerProfile from './LearnerProfile.vue';
 import FinalReport from './FinalReport.vue';
@@ -102,6 +103,8 @@ const previewing = ref(false);
 const planBusy = ref(false);
 const planError = ref('');
 const explanationBusy = ref(false);
+const explanationError = ref('');
+let explanationGeneration = 0;
 const blocked = computed(() => progressBlocked.value || planBusy.value || prefBusy.value);
 const heading = ref<HTMLElement>();
 const workspace = ref<HTMLElement>();
@@ -129,6 +132,7 @@ const companionContext = computed<CompanionContext>(() => {
       : outcome.value === 'final' ? 'report' : 'lesson';
   }
   const unit = scene === 'lesson' ? plan.value?.units[openedUnit.value] : undefined;
+  const unitDraft = unit ? state.value.drafts[unit.quiz_id] : undefined;
   const quiz = companionQuiz.value?.quizId === companionQuizId.value ? companionQuiz.value : null;
   const submitted = quiz?.submitted ?? false;
   const result = quiz && submitted ? results.value[quiz.quizId] : undefined;
@@ -144,7 +148,8 @@ const companionContext = computed<CompanionContext>(() => {
     key: `${scene}:${unit?.id ?? ''}:${quiz?.question.id ?? companionQuizId.value ?? ''}:${submitted ? result?.submission_id ?? 'result' : 'practice'}`,
     scene, label: unit ? `${labels.lesson} · ${unit.title}` : labels[scene], signedIn: signedIn.value,
     unitId: unit?.id, contentVersion: 1,
-    formal: scene === 'assessment' || scene === 'posttest' || Boolean(unit && state.value.drafts[unit.quiz_id]),
+    formal: scene === 'assessment' || scene === 'posttest'
+      || Boolean(unitDraft && unitDraft.answers.length > 0),
     lesson: unit ? { title: unit.title, goal: unit.goal, grammar: unit.grammar, example: unit.example, words: unit.words } : undefined,
     question: quiz?.question, submitted,
     mistakes: review.flatMap(item => item.items.filter(q => !q.is_correct).map(q => ({
@@ -245,12 +250,31 @@ async function generateArrangement() {
   } finally { planBusy.value = false; }
 }
 async function loadExplanation(planId: string) {
+  const stamp = ++explanationGeneration;
   explanationBusy.value = true;
+  explanationError.value = '';
   try {
     const explanation = await planApi.explain(planId, newRequestId());
-    if (candidate.value?.plan_id === planId) candidate.value = { ...candidate.value, explanation };
-  } catch { /* rule copy is optional */ }
-  finally { explanationBusy.value = false; }
+    if (stamp === explanationGeneration && candidate.value?.plan_id === planId) {
+      candidate.value = { ...candidate.value, explanation };
+    }
+  } catch (reason) {
+    if (stamp === explanationGeneration && candidate.value?.plan_id === planId) {
+      explanationError.value = reason instanceof Error ? reason.message : '本次说明请求未完成，请重试。';
+    }
+  } finally { if (stamp === explanationGeneration) explanationBusy.value = false; }
+}
+function explanationFailure(reason?: string) {
+  const messages: Record<string, string> = {
+    not_configured: '学习规划的 AI 模型尚未配置。',
+    timeout: '本次 AI 说明请求超时，可以重试。',
+    rate_limited: 'AI 服务请求过于频繁，请稍后重试。',
+    incomplete_response: 'AI 返回的说明未生成完整，可以重试。',
+    invalid_response: 'AI 服务返回格式异常，可以重试。',
+    invalid_generation: 'AI 说明未通过内容或引用校验，可以重试。',
+    provider_unavailable: 'AI 服务暂时无法完成请求，可以稍后重试。',
+  };
+  return messages[reason ?? ''] ?? '这次未生成 AI 说明，可以重试；下方规则说明可供参考。';
 }
 async function acceptCandidate() {
   if (!candidate.value || blocked.value) return;
@@ -390,18 +414,22 @@ function finishSetup() { state.value.onboarding_complete = true; goHome(); }
           <p>方向：{{ choices.find(topic => topic.id === candidate?.topic_id)?.title }} · 目标：{{ candidate?.goal }} · 每天 {{ candidate?.daily_minutes }} 分钟</p>
           <p v-if="explanationBusy">正在生成说明…</p>
           <article v-if="candidate.explanation" class="plan-explanation">
-            <strong>{{ candidate.explanation.source === 'ai' ? 'AI 生成说明' : 'AI 说明暂不可用，以下为规则说明' }}</strong>
+            <strong>{{ candidate.explanation.source === 'ai' ? 'AI 生成说明' : '规则说明' }}</strong>
+            <p v-if="candidate.explanation.source === 'rule'">{{ explanationFailure(candidate.explanation.failure_reason) }}</p>
             <p>{{ candidate.explanation.summary }}</p>
+            <button v-if="candidate.explanation.source === 'rule'" class="secondary" :disabled="explanationBusy || blocked" @click="loadExplanation(candidate.plan_id)">重新生成 AI 说明</button>
           </article>
+          <p v-if="explanationError" class="account-error" role="alert">{{ explanationError }}</p>
+          <button v-if="explanationError && !candidate.explanation" class="secondary" :disabled="explanationBusy || blocked" @click="loadExplanation(candidate.plan_id)">重试说明请求</button>
           <ol class="plan-days">
             <li v-for="day in candidate.days" :key="day.day_index">第 {{ day.day_index }} 天 · {{ day.total_minutes }} 分钟
               <span v-for="unitId in day.unit_ids" :key="unitId">{{ candidate?.units.find(unit => unit.unit_id === unitId)?.title }}（{{ candidate?.units.find(unit => unit.unit_id === unitId)?.duration_minutes }} 分钟）</span>
             </li>
           </ol>
-          <div class="question-actions">
-            <button class="secondary" :disabled="blocked" @click="returnToTopics">返回修改</button>
-            <button class="secondary" :disabled="blocked" @click="cancelCandidate">取消</button>
+          <div class="question-actions plan-actions" role="group" aria-label="候选学习安排操作">
             <button class="primary" :disabled="blocked" @click="acceptCandidate">接受计划</button>
+            <button class="secondary" :disabled="blocked" @click="returnToTopics">返回修改</button>
+            <button class="plan-cancel" :disabled="blocked" @click="cancelCandidate">取消</button>
           </div>
         </template>
         <template v-else-if="state.stage === 'topics'"><p>选择一个感兴趣的方向，以语言学习为主线。点选卡片不会替换已生效的计划。</p><p v-if="plan" class="muted">当前生效方向：{{ plan.title }}</p><fieldset class="topic-grid"><legend class="sr-only">学习方向</legend><label v-for="topic in choices" :key="topic.id" :data-topic="topic.id" class="topic-card" :class="{ selected: topicDraft === topic.id, current: plan?.id === topic.id }"><input v-model="topicDraft" type="radio" name="topic" :value="topic.id"><span class="topic-symbol"><AppIcon :name="topic.id" /></span><strong>{{ topic.title }}</strong><p>{{ topic.description }}</p><span class="topic-card-meta">{{ topic.units.length }} 个单元 <span>{{ topicDraft === topic.id ? '✓ 已选择' : plan?.id === topic.id ? '当前计划' : '' }}</span></span></label></fieldset>
@@ -417,7 +445,7 @@ function finishSetup() { state.value.onboarding_complete = true; goHome(); }
           <div v-if="!state.onboarding_complete && signedIn" class="setup-finish"><div><strong>你的第一份学习规划已准备好。</strong></div><button class="primary" :disabled="blocked" @click="finishSetup">完成设置，进入首页 →</button></div>
           <p>本方向已完成 {{ (state.completed[plan.id] ?? []).length }} / {{ plan.units.length }} 个单元<span v-if="currentPlan"> · 计划版本 {{ currentPlan.version }}</span></p><details class="context-help"><summary>学习安排</summary><p>{{ currentPlan?.goal || plan.description }}</p><ol v-if="currentPlan"><li v-for="day in currentPlan.days" :key="day.day_index">第 {{ day.day_index }} 天（{{ day.total_minutes }} 分钟）<button v-for="unitId in day.unit_ids" :key="unitId" class="text-button" type="button" @click="openUnitById(unitId)">{{ currentPlan?.units.find(unit => unit.unit_id === unitId)?.title }}</button></li></ol><p v-else>{{ plan.schedule }}</p></details><p v-if="topicCompletion[plan.id]">本方向已完成，欢迎继续复习。</p>
           <nav class="pagination" aria-label="学习单元分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button class="secondary" :disabled="openedUnit === plan.units.length - 1" @click="turnUnit(openedUnit + 1)">下一单元 →</button></nav>
-          <ol class="unit-list"><li v-for="{ unit, index } in [{ unit: plan.units[openedUnit], index: openedUnit }]" :key="plan.id + index"><article class="unit-page"><header class="unit-page-heading"><span class="unit-number">{{ (state.completed[plan.id] ?? []).includes(index) ? '✓' : index + 1 }}</span><span><strong>{{ unit.title }}</strong></span><span>{{ (state.completed[plan.id] ?? []).includes(index) ? '已完成 · 复习' : '开始学习' }}</span></header><div class="unit-detail"><h3>这一课，你可以做到</h3><p>{{ unit.goal }}</p><p><strong>词汇与拼音：</strong>{{ unit.words }}</p><div class="lesson-note"><strong>核心句型</strong><p>{{ unit.grammar }}</p><p>{{ unit.example }}</p></div><h3>走进真实情境</h3><div class="lesson-dialogue"><p v-for="(line, i) in unit.dialogue" :key="i">{{ line }}</p></div><h3>从理解到运用</h3><ol class="practice-tasks"><li v-for="task in unit.practices" :key="task">{{ task }}</li></ol><ServerUnitQuiz :key="unit.quiz_id + restoredKey" :quiz-id="unit.quiz_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[unit.quiz_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /></div></article></li></ol>
+          <ol class="unit-list"><li v-for="{ unit, index } in [{ unit: plan.units[openedUnit], index: openedUnit }]" :key="plan.id + index"><article class="unit-page"><header class="unit-page-heading"><span class="unit-number">{{ (state.completed[plan.id] ?? []).includes(index) ? '✓' : index + 1 }}</span><span><strong>{{ unit.title }}</strong></span><span>{{ (state.completed[plan.id] ?? []).includes(index) ? '已完成 · 复习' : '开始学习' }}</span></header><div class="unit-detail"><GeneratedLesson :key="unit.id" :unit="unit" :plan-id="currentPlan?.topic_id === plan.id ? currentPlan.plan_id : undefined" :signed-in="signedIn" /><ServerUnitQuiz :key="unit.quiz_id + restoredKey" :quiz-id="unit.quiz_id" :signed-in="signedIn" :disabled="blocked" :draft="state.drafts[unit.quiz_id]" :submit="submitQuiz" @draft="updateDraft" @context="updateCompanionQuiz" /></div></article></li></ol>
           <nav class="pagination" aria-label="单元底部分页"><button class="secondary" :disabled="openedUnit === 0" @click="turnUnit(openedUnit - 1)">← 上一单元</button><span>第 {{ openedUnit + 1 }} / {{ plan.units.length }} 单元</span><button v-if="openedUnit < plan.units.length - 1" class="primary" @click="turnUnit(openedUnit + 1)">下一单元 →</button><button v-else class="primary" @click="openPost">进入后测 →</button></nav>
           <article class="posttest-entry"><div><h2>学习之后，看看掌握了多少。</h2><p>可先尝试后测了解待复习内容；方向完成需要五个单元均通过，且曾通过方向后测。</p></div><button class="primary" @click="openPost">{{ postResult ? '查看后测结果' : '开始后测' }} →</button></article>
           <nav class="plan-tools" aria-label="学习管理">

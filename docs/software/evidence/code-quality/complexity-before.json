@@ -1,0 +1,135 @@
+[
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 16,
+      "row": 59
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/db/repositories/learning.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 59
+    },
+    "message": "`migrate` is too complex (11 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 59,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 15,
+      "row": 190
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/domain/content/import_validation.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 190
+    },
+    "message": "`_check_row` is too complex (29 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 190,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 15,
+      "row": 55
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/main.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 55
+    },
+    "message": "`create_app` is too complex (25 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 55,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 19,
+      "row": 73
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/schemas/learning.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 73
+    },
+    "message": "`consistent` is too complex (13 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 73,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 22,
+      "row": 53
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/services/companion.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 53
+    },
+    "message": "`validate_feedback` is too complex (11 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 53,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 14,
+      "row": 333
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/services/companion.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 333
+    },
+    "message": "`event` is too complex (24 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 333,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  },
+  {
+    "cell": null,
+    "code": "C901",
+    "end_location": {
+      "column": 20,
+      "row": 340
+    },
+    "filename": "/Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/backend/app/services/companion.py",
+    "fix": null,
+    "location": {
+      "column": 13,
+      "row": 340
+    },
+    "message": "`prepare` is too complex (16 > 10)",
+    "name": "complex-structure",
+    "noqa_row": 340,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/complex-structure"
+  }
+]

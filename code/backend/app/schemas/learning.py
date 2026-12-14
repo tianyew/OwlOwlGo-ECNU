@@ -71,15 +71,7 @@ class LearningState(BaseModel):
 
     @model_validator(mode="after")
     def consistent(self):
-        for quiz_id, draft in self.drafts.items():
-            try:
-                quiz = get_quiz(quiz_id)
-                answers = {a.question_id: a.selected_index for a in draft.answers}
-                validate_answers(quiz_id, answers, complete=False)
-                if len(answers) != len(draft.answers) or draft.current >= len(quiz["questions"]):
-                    raise ValueError("Invalid draft")
-            except KeyError as exc:
-                raise ValueError("Invalid quiz") from exc
+        self._validate_drafts()
         # Completion is checked against saved submissions by the repository.
         if self.onboarding_complete and self.topic is None:
             raise ValueError("Choose a plan first")
@@ -89,6 +81,21 @@ class LearningState(BaseModel):
             len(items) != len(set(items)) or len(items) > 5 for items in self.completed.values()
         ):
             raise ValueError("Invalid completed units")
+        self._validate_practice()
+        return self
+
+    def _validate_drafts(self):
+        for quiz_id, draft in self.drafts.items():
+            try:
+                quiz = get_quiz(quiz_id)
+                answers = {a.question_id: a.selected_index for a in draft.answers}
+                validate_answers(quiz_id, answers, complete=False)
+                if len(answers) != len(draft.answers) or draft.current >= len(quiz["questions"]):
+                    raise ValueError("Invalid draft")
+            except KeyError as exc:
+                raise ValueError("Invalid quiz") from exc
+
+    def _validate_practice(self):
         for key, attempt in self.checks.items():
             if key not in {
                 f"{topic}:{index}"
@@ -103,7 +110,6 @@ class LearningState(BaseModel):
                 raise ValueError("Invalid post-test")
             if attempt.submitted and len(attempt.answers) != 10:
                 raise ValueError("Incomplete post-test")
-        return self
 
 
 class SaveProgress(BaseModel):

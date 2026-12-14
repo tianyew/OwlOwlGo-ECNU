@@ -5,7 +5,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import User, same_origin
-from app.schemas.companion import InterventionPreferences, PracticeEvent, StartPractice
+from app.schemas.companion import (
+    InterventionPreferences,
+    MemorySettingsUpdate,
+    PracticeEvent,
+    StartPractice,
+)
 
 router = APIRouter(prefix="/api/v1/learning", tags=["assistant"])
 
@@ -41,3 +46,24 @@ def preferences(request: Request, user: User):
 @router.put("/intervention-preferences", dependencies=[Depends(same_origin)])
 def save_preferences(body: InterventionPreferences, request: Request, user: User):
     return request.app.state.companion.preferences(user.id, body.model_dump(mode="json"))
+
+
+@router.get("/assistant-memory")
+def memory(request: Request, user: User):
+    request.app.state.companion.guard(user.id)
+    return request.app.state.companion.memory.list(user.id, include_content=True)
+
+
+@router.put("/assistant-memory/settings", dependencies=[Depends(same_origin)])
+def memory_settings(body: MemorySettingsUpdate, request: Request, user: User):
+    return request.app.state.companion.memory.settings(user.id, body.model_dump(mode="json"))
+
+
+@router.delete("/assistant-memory", dependencies=[Depends(same_origin)])
+def clear_memory(request: Request, user: User):
+    return request.app.state.companion.memory.forget(user.id)
+
+
+@router.delete("/assistant-memory/{item_id}", dependencies=[Depends(same_origin)])
+def delete_memory(item_id: str, request: Request, user: User):
+    return request.app.state.companion.memory.forget(user.id, item_id)

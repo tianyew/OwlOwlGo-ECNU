@@ -1,0 +1,22 @@
+
+> owlowlgo-frontend@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.9 /Users/jiaxinguan/2026/OwlOwlGo/OwlOwlGo-ECNU/code/frontend
+
+ ✓ tests/auth-api.test.ts (3 tests) 4ms
+ ✓ tests/auth.test.ts (10 tests) 45ms
+ ✓ tests/phonetics.test.ts (2 tests) 21ms
+ ✓ tests/server-unit.test.ts (5 tests) 32ms
+ ✓ tests/companion.test.ts (13 tests) 98ms
+ ✓ tests/pretest.test.ts (4 tests) 95ms
+ ✓ tests/progress.test.ts (19 tests) 307ms
+ ✓ tests/journey.test.ts (5 tests) 374ms
+   ✓ uses server quizzes for every unit and post-test in all four directions 330ms
+
+ Test Files  8 passed (8)
+      Tests  61 passed (61)
+   Start at  01:23:14
+   Duration  1.08s (transform 898ms, setup 0ms, collect 2.30s, tests 977ms, environment 1.20s, prepare 231ms)
+

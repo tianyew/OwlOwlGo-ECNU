@@ -7,6 +7,7 @@ import { learningApi, emptyState, emptyQuiz, type LearnerProfile, type Quiz, typ
 import { contentApi } from '../src/shared/api/content';
 import { planApi, preferenceApi, type LearningPreferences, type StudyPlan } from '../src/shared/api/planning';
 import { pretestApi } from '../src/shared/api/pretest';
+import { lessonApi } from '../src/shared/api/lessons';
 
 export const topics: Topic[] = bank.topics.map(topic => ({
   id: topic.id, title: topic.title, english: topic.english, description: topic.description,
@@ -65,6 +66,11 @@ export function withAssessment(saved: SavedProgress, topic?: string) {
   return saved;
 }
 export function installLearning(initial = savedFixture()) {
+  vi.spyOn(lessonApi, 'get').mockImplementation(async (unitId, planId) => ({
+    status: 'failed', unit_id: unitId, plan_id: planId, title: '', goal: '',
+    lesson_id: null, content: null, model: null, generated_at: null,
+    prompt_version: 'lesson-body-v1', failure_code: 'generation_unavailable',
+  }));
   const store = { saved: structuredClone(initial) };
   const submissions = new Map(Object.values(initial.results).map(result => [result.submission_id, result]));
   const prefs: LearningPreferences = { version: 1, goal: '学会旅行问路', self_reported_level: 'beginner', daily_minutes: 30 };

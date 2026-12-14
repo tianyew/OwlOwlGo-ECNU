@@ -14,17 +14,21 @@ class MongoUnitOfWork:
     def get(self, name, query):
         return self.db[name].find_one(query, session=self.session)
 
-    def find(self, name, query, *, limit=50):
+    def find(self, name, query, *, limit=50, oldest=False):
+        direction = 1 if oldest else -1
         rows = (
             self.db[name]
             .find(query, session=self.session)
-            .sort([("created_at", -1), ("_id", -1)])
+            .sort([("created_at", direction), ("_id", direction)])
             .limit(limit)
         )
         return list(rows)
 
     def put(self, name, value):
         self.db[name].replace_one({"_id": value["_id"]}, value, upsert=True, session=self.session)
+
+    def remove(self, name, query):
+        self.db[name].delete_many(query, session=self.session)
 
 
 class MongoCompanionRepository:

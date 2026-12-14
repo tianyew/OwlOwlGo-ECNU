@@ -1,0 +1,20 @@
+{
+  "document_id": "curriculum-travel-0-teaching",
+  "title": "礼貌问路与方位 · 课程教学参考",
+  "text": "礼貌问路与方位\n\n学习目标：询问地点并理解基本方位\n\n词汇：车站 chēzhàn · station；左边 zuǒbian · left；右边 yòubian · right；附近 fùjìn · nearby\n\n句型说明：“请问，……在哪儿？”询问位置；“在……旁边”说明相对位置。\n\n示例：请问，地铁站在哪儿？在银行旁边。\n\n情境对话：\nA：请问，附近有地铁站吗？\nB：有，往前走，在银行右边。\nA：谢谢！我往前走，再找银行。\n\n自练任务：\n认读：遮住拼音，读出本单元词语，再对照检查。\n替换：把地铁站换成博物馆，结合一张简易地图询问位置。\n迁移：合上例句，用自己的信息完成一次两轮交流。",
+  "source": "OwlOwlGo 内置课程：旅游出行 / 礼貌问路与方位（课程内容版本 1）",
+  "license": "项目仓库 MIT License；Copyright (c) 2026 tianyew",
+  "content_version": 1,
+  "review_status": "approved",
+  "visibility": "public",
+  "answer_visibility": "teaching",
+  "language": "zh",
+  "direction_ids": [
+    "travel"
+  ],
+  "knowledge_point_ids": [
+    "polite_directions",
+    "location_questions"
+  ],
+  "difficulty": 1
+}

@@ -6,10 +6,14 @@ from uuid import uuid4
 import pytest
 
 from app.core.config import Settings
-from app.db.mongo import initialize_schema, mongo_client
+from app.db.mongo import mongo_client
+from app.db.schema import initialize_schema
 
 
 def pytest_addoption(parser):
+    parser.addoption(
+        "--vector", action="store_true", help="Require real MongoDB Vector Search tests",
+    )
     parser.addoption(
         "--postgres", action="store_true",
         help="Run RAG tests using DATABASE_URL from backend/.env (isolated schemas)",

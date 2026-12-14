@@ -29,6 +29,7 @@ class PracticeEvent(StrictModel):
         "chat",
         "select_question",
         "pause",
+        "new_topic",
     ]
     selected_index: int | None = Field(default=None, strict=True, ge=0)
     message: str = Field(default="", max_length=1000)
@@ -47,3 +48,11 @@ class PracticeEvent(StrictModel):
 class InterventionPreferences(StrictModel):
     version: int = Field(strict=True, ge=0)
     proactive_hints: bool = Field(strict=True)
+
+
+class MemorySettingsUpdate(StrictModel):
+    version: int = Field(strict=True, ge=0)
+    enabled: bool = Field(strict=True)
+    explanation_language: Literal["zh", "en"]
+    show_pinyin: bool = Field(strict=True)
+    more_examples: bool = Field(strict=True)
