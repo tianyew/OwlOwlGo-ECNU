@@ -7,6 +7,7 @@ from app.db.repositories.learning import ProgressConflict, UnitSubmissionConflic
 from app.domain.learner.pretest import BLUEPRINT, public_attempt, public_report
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.schemas.pretest import PretestDraft, PretestRevision
+from app.services.agents import hsk_diagnosis
 
 router = APIRouter(prefix="/api/v1/learning/pretest", tags=["pretest"])
 
@@ -90,3 +91,20 @@ def add_feedback(attempt_id: str, request: Request, user: User):
     except AnalysisUnavailable:
         raise HTTPException(503, "写作反馈暂不可用，你仍可查看评分要点和示例。") from None
     return public_report(update(repo.save_pretest_feedback, user.id, attempt_id, feedback))
+
+
+@router.post("/history/{attempt_id}/diagnosis", dependencies=[Depends(same_origin)])
+def diagnose(attempt_id: str, request: Request, user: User):
+    repo = request.app.state.learning
+    report, token = update(repo.claim_diagnosis, user.id, attempt_id)
+    if token is None:
+        return report["diagnosis"]
+    try:
+        diagnosis = hsk_diagnosis.analyze(request.app.state.writing_feedback.client, report)
+    except (AnalysisUnavailable, ValueError) as exc:
+        update(repo.finish_diagnosis, user.id, attempt_id, token, None)
+        if isinstance(exc, ValueError):
+            raise HTTPException(422, str(exc)) from None
+        raise HTTPException(503, "AI 综合诊断暂不可用，前测成绩已保存。") from None
+    saved = update(repo.finish_diagnosis, user.id, attempt_id, token, diagnosis)
+    return saved["diagnosis"]

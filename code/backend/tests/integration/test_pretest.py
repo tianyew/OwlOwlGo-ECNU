@@ -190,3 +190,85 @@ def test_legacy_draft_gets_english_prompts_with_saved_answers_and_order(tmp_path
         report = submit(client, restored).json()["attempt"]["result"]
         assert report["items"][0]["prompt_en"] == "Where is the Chinese class?"
         assert report["reading"]["level"] == 4
+
+
+def test_whole_paper_diagnosis_covers_shuffled_evidence_and_survives_restart(tmp_path):
+    app = application(tmp_path)
+    with TestClient(app) as client:
+        login(client)
+        attempt = client.post(f"{PATH}/current").json()
+        path = f"{PATH}/history/{attempt['id']}/diagnosis"
+        assert client.post(path).status_code == 409
+        answers = correct_answers(attempt)
+        answers["rw-r1-1"] = (answers["rw-r1-1"] + 1) % 3
+        answers["rw-r1-3"] = None
+        answers["rw-w4-1"] = None
+        draft = save(client, attempt, answers).json()
+        graded = submit(client, draft).json()["attempt"]["result"]
+        response = {
+            "summary": "能抓住通知中的要求，先练习在课表中找到地点。",
+            "priority": "R1",
+            "tasks": [
+                {"code": code, "observation": "能定位价格。", "practice": "找出两件商品的价格。"}
+                for code in ("R1", "R2", "R3", "R4", "W2", "W3")
+            ],
+        }
+        duplicate = deepcopy(response)
+        duplicate["tasks"][-1]["code"] = "R1"
+        model = Mock(side_effect=[
+            "not JSON", json.dumps(duplicate), json.dumps({**response, "summary": "HSK六级"}),
+            json.dumps(response),
+        ])
+        app.state.writing_feedback.client.complete = model
+        for _ in range(3):
+            assert client.post(path).status_code == 503
+            assert client.get(f"{PATH}/current").json()["attempt"]["result"] == graded
+        saved = client.post(path)
+        assert saved.status_code == 200
+        diagnosis = saved.json()
+        assert diagnosis["priority"] == "R1"
+        first, *_, last = diagnosis["tasks"]
+        assert (first["correct"], first["answered"], first["numbers"]) == (1, 2, [1, 2, 3])
+        assert not last["answered"] and last["observation"] is None and last["correct"] is None
+        evidence = model.call_args.args[1]
+        assert set(evidence) == {"reading", "writing", "scope", "standard", "groups"}
+        assert attempt["id"] not in json.dumps(evidence)
+        items = [row for group in evidence["groups"] for row in group["items"]]
+        assert len(items) == 16 and items[-1]["outcome"] == "skipped"
+        assert items[0]["response"] == attempt["questions"][0]["options"][answers["rw-r1-1"]]
+        assert items[-2]["criteria"] and items[-2]["response"] == answers["rw-w3-1"]
+        assert client.post(path).json() == diagnosis and model.call_count == 4
+    with TestClient(application(tmp_path)) as client:
+        login(client)
+        history = f"{PATH}/history/{attempt['id']}"
+        assert client.get(history).json()["result"] == {**graded, "diagnosis": diagnosis}
+        revision = client.get(f"{PATH}/current").json()["progress"]["revision"]
+        reset = client.post("/api/v1/learning/assessment/reset", json={"revision": revision})
+        assert reset.is_success
+        assert client.post(path).status_code == 404
+        assert client.get(history).json()["result"]["diagnosis"] == diagnosis
+    with TestClient(application(tmp_path)) as other:
+        assert other.post(path).status_code == 401
+        other.post("/api/v1/auth/register", json={
+            "username": "reader_two", "password": "another-fixture", "display_name": "读者",
+        })
+        assert other.post(path).status_code == 404
+
+
+def test_diagnosis_rejects_empty_and_concurrent_requests(tmp_path):
+    app = application(tmp_path)
+    with TestClient(app) as client:
+        login(client)
+        attempt = client.post(f"{PATH}/current").json()
+        path = f"{PATH}/history/{attempt['id']}/diagnosis"
+        skipped = {q["id"]: None for q in attempt["questions"]}
+        submit(client, save(client, attempt, skipped).json())
+        model = Mock()
+        app.state.writing_feedback.client.complete = model
+        assert client.post(path).status_code == 422
+        user_id = client.get("/api/v1/auth/me").json()["id"]
+        repo = app.state.learning
+        _, token = repo.claim_diagnosis(user_id, attempt["id"])
+        assert client.post(path).status_code == 409
+        model.assert_not_called()
+        repo.finish_diagnosis(user_id, attempt["id"], token, None)

@@ -2,6 +2,22 @@ import { request, type QuizResult, type SavedProgress } from './learning';
 
 export type PretestAnswer = number | string | null;
 
+export interface HskDiagnosis {
+  summary: string;
+  priority: string;
+  tasks: {
+    code: string;
+    level: number;
+    skill: 'reading' | 'writing';
+    title: string;
+    numbers: number[];
+    answered: number;
+    correct: number | null;
+    observation: string | null;
+    practice: string | null;
+  }[];
+}
+
 export interface PretestQuestion {
   id: string;
   skill: 'reading' | 'writing';
@@ -25,6 +41,7 @@ export interface PretestReport {
   reading: { level: number; bands: { level: number; correct: number; total: number }[] };
   writing: { basic_correct: number; basic_total: number; open_submitted: number };
   advice: string[];
+  diagnosis?: HskDiagnosis;
   items: (PretestQuestion & {
     response: PretestAnswer;
     outcome: 'correct' | 'incorrect' | 'review' | 'skipped';
@@ -87,6 +104,7 @@ export const pretestApi = {
   history: () => request<HistoryEntry[]>('pretest/history'),
   report: (id: string) => request<HistoryReport>(reportPath(id)),
   feedback: (id: string) => request<PretestReport>(`${reportPath(id)}/feedback`, 'POST'),
+  diagnose: (id: string) => request<HskDiagnosis>(`${reportPath(id)}/diagnosis`, 'POST'),
 };
 
 export function readingLabel(level: number | null) {

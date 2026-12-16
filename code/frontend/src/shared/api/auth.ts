@@ -10,7 +10,7 @@ async function request<T>(path: string, body?: object): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(`/api/v1/auth/${path}`, {
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/auth/${path}`, {
       method: body ? 'POST' : 'GET', credentials: 'same-origin',
       signal: controller.signal,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,

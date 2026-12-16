@@ -67,6 +67,14 @@ it('runs the signed-in read/write pretest, resumes a draft and keeps the report 
     };
     return { attempt: structuredClone(persisted), progress: structuredClone(store.saved) };
   });
+  const diagnose = vi.spyOn(pretestApi, 'diagnose')
+    .mockRejectedValueOnce(new Error('成绩已保存，稍后再试'))
+    .mockResolvedValue({
+      summary: '已读懂课表中的地点。', priority: 'W3',
+      tasks: [{ code: 'W3', title: '用完整句子约定时间和地点', skill: 'writing', level: 3,
+        answered: 1, correct: null, numbers: [2], observation: '已写出时间。',
+        practice: '写一条包含见面地点的短信。' }],
+    });
   const feedbackApi = vi.spyOn(pretestApi, 'feedback');
   feedbackApi.mockRejectedValueOnce(new Error('写作反馈暂不可用'));
   feedbackApi.mockResolvedValue({
@@ -105,7 +113,16 @@ it('runs the signed-in read/write pretest, resumes a draft and keeps the report 
   answer.value = '我们明天见吧。';
   answer.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
+  expect(host.textContent).toContain('DeepSeek');
+  expect(diagnose).not.toHaveBeenCalled();
   await click(host, '提交前测');
+  expect(diagnose).toHaveBeenCalledWith(report.id);
+  expect(host.textContent).toContain('成绩已保存，稍后再试');
+  await click(host, '重试综合诊断');
+  expect(host.textContent).toContain('已读懂课表中的地点。');
+  expect(host.textContent).toContain('写作 · HSK 3 级');
+  expect(host.textContent).toContain('第 2 题 · 开放作答');
+  expect(host.textContent).toContain('写一条包含见面地点的短信。');
   expect(host.textContent).toContain('阅读达到一级参考任务');
   expect(host.textContent).toContain('句子表达');
   await click(host, '获取 AI 写作反馈');
@@ -118,6 +135,7 @@ it('runs the signed-in read/write pretest, resumes a draft and keeps the report 
   await click(host, '历次前测');
   expect(host.textContent).toContain('本次前测报告');
   expect(pretestApi.report).toHaveBeenCalledWith(report.id);
+  expect(diagnose).toHaveBeenCalledTimes(2);
   await click(host, '返回首页');
   await click(host, '学习设置');
   await click(host, '选择学习方向');
@@ -225,4 +243,25 @@ it('keeps historical AI suggestions without assigning unkeyed evidence to rubric
   expect(host.textContent).toContain('补充见面时间。');
   expect(host.querySelector('details li q')).toBeNull();
   expect(host.textContent).not.toContain('已有证据');
+});
+
+it('lets the learner submit without sending a diagnosis request', async () => {
+  const store = installLearning();
+  const completed = {
+    ...report, items: [{ ...draft.questions[0], response: '周六在学校见。', outcome: 'review' as const, reference: '任务大纲' }],
+  };
+  const filled = { ...draft, answers: { w3: '周六在学校见。' } };
+  vi.spyOn(pretestApi, 'current').mockResolvedValue({ attempt: filled, scope: meta.scope, total: 1, progress: store.saved });
+  vi.spyOn(pretestApi, 'submit').mockResolvedValue({
+    attempt: { ...filled, result: completed, questions: [] },
+    progress: { ...store.saved, pretest: {id: draft.id, completed: true, answered: 1, total: 1, reading_level: 0} },
+  });
+  const request = vi.spyOn(pretestApi, 'diagnose');
+  await open();
+  const option = host.querySelector<HTMLInputElement>('.diagnosis-choice input')!;
+  expect(option.checked).toBe(true);
+  option.click();
+  await click(host, '提交前测');
+  expect(host.textContent).toContain('生成 HSK 综合诊断');
+  expect(request).not.toHaveBeenCalled();
 });

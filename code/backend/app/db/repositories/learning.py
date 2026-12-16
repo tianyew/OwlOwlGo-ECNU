@@ -474,6 +474,36 @@ class LearningRepository:
 
         return self._update(user_id, update)
 
+    def claim_diagnosis(self, user_id, attempt_id):
+        """Reserve one model call, without holding a transaction during inference."""
+        def update(record):
+            attempt = self.require_pretest(record, attempt_id)
+            report = attempt["result"]
+            if report is None:
+                raise ProgressConflict("请先提交前测。")
+            if report.get("diagnosis"):
+                return report, None
+            now = datetime.now(UTC).timestamp()
+            if attempt.get("diagnosis_job", {}).get("expires", 0) > now:
+                raise ProgressConflict("综合诊断正在生成，请稍后再查看。")
+            token = str(uuid4())
+            attempt["diagnosis_job"] = {"token": token, "expires": now + 180}
+            return report, token
+
+        return self._update(user_id, update)
+
+    def finish_diagnosis(self, user_id, attempt_id, token, diagnosis):
+        def update(record):
+            attempt = self.require_pretest(record, attempt_id)
+            if attempt.get("diagnosis_job", {}).get("token") != token:
+                raise ProgressConflict("诊断请求已更新，请重新打开报告。")
+            del attempt["diagnosis_job"]
+            if diagnosis is not None:
+                attempt["result"]["diagnosis"] = diagnosis
+            return attempt["result"]
+
+        return self._update(user_id, update)
+
     def save_analysis(self, user_id, source, analysis):
         def update(record):
             if "assessment" not in latest_results(record) or analysis_source(record) != source:

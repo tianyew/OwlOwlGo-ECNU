@@ -9,11 +9,11 @@ async function parse(response: Response) {
 }
 
 function get(path: string) {
-  return fetch(`/api/v1/content/${path}`, { credentials: 'same-origin' }).then(parse);
+  return fetch(`${import.meta.env.BASE_URL}api/v1/content/${path}`, { credentials: 'same-origin' }).then(parse);
 }
 
 function send(path: string, method: string, body?: object) {
-  return fetch(`/api/v1/content/${path}`, {
+  return fetch(`${import.meta.env.BASE_URL}api/v1/content/${path}`, {
     method,
     credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -58,29 +58,29 @@ export interface BankQuestion {
 
 export const contentApi = {
   access: async () => {
-    const response = await fetch('/api/v1/content/access', { credentials: 'same-origin' });
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/content/access`, { credentials: 'same-origin' });
     return parse(response) as Promise<{ can_import: boolean; can_manage?: boolean }>;
   },
-  templateUrl: '/api/v1/content/question-template',
+  templateUrl: `${import.meta.env.BASE_URL}api/v1/content/question-template`,
   importQuestions: async (file: File, requestId: string, zip?: File) => {
     const body = new FormData();
     body.append('request_id', requestId);
     body.append('questions', file);
     if (zip) body.append('materials', zip);
-    const response = await fetch('/api/v1/content/imports', { method: 'POST', credentials: 'same-origin', body });
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/content/imports`, { method: 'POST', credentials: 'same-origin', body });
     return parse(response) as Promise<ImportSummary>;
   },
   listImports: () => get('imports') as Promise<{ items: ImportSummary[] }>,
   getImport: async (id: string) => {
-    const response = await fetch(`/api/v1/content/imports/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/content/imports/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
     return parse(response);
   },
   errors: async (id: string) => {
-    const response = await fetch(`/api/v1/content/imports/${encodeURIComponent(id)}/errors`, { credentials: 'same-origin' });
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/content/imports/${encodeURIComponent(id)}/errors`, { credentials: 'same-origin' });
     return parse(response) as Promise<{ issues: { row: number; field: string; message: string }[] }>;
   },
   confirm: async (id: string) => {
-    const response = await fetch(`/api/v1/content/imports/${encodeURIComponent(id)}/confirm`, {
+    const response = await fetch(`${import.meta.env.BASE_URL}api/v1/content/imports/${encodeURIComponent(id)}/confirm`, {
       method: 'POST', credentials: 'same-origin',
     });
     return parse(response) as Promise<{ id: string; status: string; imported_count: number; published: boolean }>;

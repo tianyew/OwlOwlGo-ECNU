@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import AppIcon from '../../shared/components/AppIcon.vue';
+import HskDiagnosisPanel from './HskDiagnosisPanel.vue';
 import { pretestApi, readingLabel, type PretestReport } from '../../shared/api/pretest';
-const props = defineProps<{ report: PretestReport; canAnalyze: boolean }>();
+const props = defineProps<{ report: PretestReport; canAnalyze: boolean; autoDiagnose?: boolean }>();
 const feedback = ref(props.report.feedback);
 const analyzing = ref(false);
 const error = ref('');
@@ -65,6 +66,8 @@ async function analyze() {
         </ul>
       </article>
     </div>
+    <HskDiagnosisPanel :key="report.id" :report="report" :can-analyze="canAnalyze"
+      :automatic="autoDiagnose" />
     <section class="record-hint">
       <h2 class="record-title"><AppIcon name="bulb" />接下来怎么练</h2>
       <p v-for="tip in report.advice" :key="tip">{{ tip }}</p>

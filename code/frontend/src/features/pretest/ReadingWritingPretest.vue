@@ -27,6 +27,8 @@ const processing = ref(false);
 const dirty = ref(false);
 const error = ref('');
 const conflict = ref(false);
+const requestDiagnosis = ref(true);
+const submittedHere = ref(false);
 const question = computed(() => attempt.value?.questions[current.value]);
 const textAnswer = computed({
   get() {
@@ -156,6 +158,7 @@ async function submit() {
     if (!await persist()) return;
     const submitted = await pretestApi.submit(attempt.value.id, attempt.value.revision);
     if (disposed) return;
+    submittedHere.value = requestDiagnosis.value;
     adopt(submitted.attempt);
     emit('submitted', submitted.progress);
   } catch (reason) {
@@ -185,7 +188,8 @@ onBeforeUnmount(() => {
     <h1>{{ attempt?.result ? '本次前测诊断' : '中文读写前测' }}</h1>
     <p v-if="loading" role="status">正在加载前测…</p>
     <template v-else-if="attempt?.result">
-      <ReadingWritingReport :report="attempt.result" can-analyze />
+      <ReadingWritingReport :key="attempt.id" :report="attempt.result" can-analyze
+        :auto-diagnose="submittedHere" />
       <div class="question-actions">
         <button class="secondary" @click="emit('history')">历次前测</button>
         <button class="secondary" :disabled="disabled" @click="emit('restart')">重新测评</button>
@@ -227,6 +231,12 @@ onBeforeUnmount(() => {
           {{ answers[question.id] === null ? '本题已跳过，可重新作答' : '暂不会，跳过本题' }}
         </button>
       </fieldset>
+      <label v-if="current + 1 === attempt.questions.length" class="diagnosis-choice">
+        <input v-model="requestDiagnosis" type="checkbox" :disabled="processing">
+        <span>提交后自动生成 HSK 读写诊断
+          <small>将本卷题目、作答和判分结果发给 DeepSeek。取消勾选仍可查看成绩。</small>
+        </span>
+      </label>
       <div class="question-actions">
         <button class="secondary" :disabled="current === 0 || processing || conflict" @click="go(current - 1)">上一题</button>
         <button v-if="current + 1 < attempt.questions.length" class="secondary" :disabled="processing || conflict" @click="go(current + 1)">下一题</button>
@@ -250,3 +260,9 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.diagnosis-choice { display:flex; align-items:flex-start; gap:10px; margin:16px 0; cursor:pointer; }
+.diagnosis-choice input { width:18px; height:18px; flex:none; accent-color:var(--accent); }
+.diagnosis-choice small { display:block; line-height:1.6; color:var(--muted); margin-top:4px; }
+</style>

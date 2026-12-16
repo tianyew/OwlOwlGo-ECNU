@@ -98,7 +98,7 @@ export function emptyState(): LearningState {
 export async function request<T>(path: string, method = 'GET', body?: object): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/v1/learning/${path}`, { method, credentials: 'same-origin',
+    response = await fetch(`${import.meta.env.BASE_URL}api/v1/learning/${path}`, { method, credentials: 'same-origin',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined });
   } catch { throw new AuthError('无法连接服务，本次操作尚未确认。请重试。', 0); }
