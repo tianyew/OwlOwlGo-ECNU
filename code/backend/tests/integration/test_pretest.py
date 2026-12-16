@@ -213,7 +213,11 @@ def test_whole_paper_diagnosis_covers_shuffled_evidence_and_survives_restart(tmp
                 for code in ("R1", "R2", "R3", "R4", "W2", "W3")
             ],
         }
-        response["tasks"][-1]["quotes"] = ["星期六下午", "图书馆", "我们在图书馆见吧"]
+        response["summary"] = "二级到四级阅读都答对了。"
+        del response["tasks"][-1]["practice"]
+        response["tasks"][-1]["quotes"] = {
+            "criterion-2": "图书馆", "criterion-1": "星期六下午", "criterion-3": "我们在图书馆见吧",
+        }
         duplicate = deepcopy(response)
         duplicate["tasks"][-1]["code"] = "R1"
         model = Mock(side_effect=[
@@ -228,6 +232,8 @@ def test_whole_paper_diagnosis_covers_shuffled_evidence_and_survives_restart(tmp
         assert saved.status_code == 200
         diagnosis = saved.json()
         assert diagnosis["priority"] == "R1"
+        assert response["tasks"][0]["observation"] in diagnosis["summary"]
+        assert "时间和地点" in diagnosis["tasks"][-2]["practice"]
         assert not {"provider", "model", "writing_checks"} & diagnosis.keys()
         assert diagnosis["placement"]["headline"] == "已能完成部分 HSK 四级阅读任务"
         assert "复核一级题目" in diagnosis["placement"]["basis"]
