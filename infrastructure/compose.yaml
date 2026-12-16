@@ -1,5 +1,5 @@
 # Application and MongoDB Vector Search; use service names for partial startup.
-# Run from the repository root with --env-file .env.
+# Root .env supplies Compose substitutions. Only backend/.env goes into the API.
 services:
   mongodb-vector:
     image: mongodb/mongodb-atlas-local@sha256:7320595f400f078dd2535732e4e046b5a32d84fdc66cd483e210e6fc02aeddaa
@@ -23,8 +23,6 @@ services:
       context: ..
       dockerfile: infrastructure/docker/backend.Dockerfile
     env_file:
-      - path: ../.env
-        required: false
       - path: ../code/backend/.env
         required: false
     environment:
@@ -48,14 +46,11 @@ services:
       context: ..
       dockerfile: infrastructure/docker/backend.Dockerfile
     env_file:
-      - path: ../.env
-        required: false
       - path: ../code/backend/.env
         required: false
     environment:
       OWL_ACCOUNT_BACKEND: mongodb
       RAG_BACKEND: mongodb
-      RAG_OLLAMA_DOCKER_BASE_URL: http://host.docker.internal:11434/v1
       MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in root .env}@mongodb-vector:27017/${MONGODB_DATABASE:-owlowlgo}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
     depends_on:

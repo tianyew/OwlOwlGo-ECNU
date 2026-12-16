@@ -12,7 +12,8 @@
 | `RAG_VECTOR_INDEX` | 与Embedding维度和过滤字段匹配的向量索引名 | 待接入 |
 | `RAG_ENABLED`、`RAG_INGEST_USER_IDS` | RAG开关和HTTP入库授权 | 保留现有语义，存储待切换 |
 | `RAG_EMBEDDING_*` | 向量服务地址、密钥、模型、维度、revision等 | 已有配置，迁移复用 |
-| `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_TIMEOUT` | 前测分析服务 | 已接入 |
+| `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_TIMEOUT` | 前测、写作反馈、计划说明、课程与出题 | [配置和验证](software/deepseek-api.md) |
+| `COMPANION_BASE_URL`、`COMPANION_MODEL`、`COMPANION_API_KEY`、`COMPANION_TIMEOUT` | AI 伴学，独立读取密钥 | [配置和验证](software/deepseek-api.md) |
 | `OWL_*` 认证/日志选项 | Cookie、会话寿命、限流、日志等 | 保留语义；文件路径仅用于旧实现/迁移 |
 
 后端读取 `code/backend/.env`，进程环境优先；本机后端不自动读取根目录 `.env`。当前 `.env.example` 仍反映旧实现，不能把目标变量已列出等同于已生效。不得提交真实密钥、密码、用户数据或个人配置。

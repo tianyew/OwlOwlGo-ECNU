@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     owl_login_ip_limit: int = Field(default=60, ge=1)
     owl_register_ip_limit: int = Field(default=20, ge=1)
     content_usernames: str = "admin"
+    owl_local_posttest_bank: str = ""
 
     @property
     def rag_embedding_request_url(self) -> str:

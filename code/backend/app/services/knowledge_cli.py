@@ -33,6 +33,12 @@ def main():
         "init", help="Initialize collections and wait for the versioned vector index"
     )
     commands.add_parser("check", help="Read-only schema and vector index readiness check")
+    reembed = commands.add_parser(
+        "reembed", help="Preview the approved public teaching chunks needing new embeddings"
+    )
+    reembed.add_argument(
+        "--apply", action="store_true", help="Send pending text to the configured model and publish"
+    )
     commands.add_parser(
         "embedding-check",
         help="Test configured embedding without a database or changing documents",
@@ -95,6 +101,15 @@ def main():
             print("MongoDB RAG collections and Vector Search index ready.")
             return
         check_schema(db)
+        if args.command == "reembed":
+            if settings.rag_backend != "mongodb":
+                parser.exit(1, "Re-embedding requires RAG_BACKEND=mongodb.\n")
+            embedder = CompatibleEmbedder(settings)
+            if args.apply:
+                embedder.embed(["HSK 三级词汇"])
+                initialize_vector_index(db, settings.rag_vector_index, embedder.dimensions)
+            print(json.dumps(repo.reembed_public(embedder, apply=args.apply)))
+            return
         check_vector_index(db, settings.rag_vector_index, settings.rag_embedding_dimensions)
         if args.command == "check":
             print("MongoDB RAG schema and vector index verified.")
