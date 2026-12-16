@@ -16,7 +16,6 @@ const displayName = ref('');
 const password = ref('');
 const confirmation = ref('');
 const error = ref('');
-const journeyKey = ref(0);
 type Field = 'displayName' | 'username' | 'password' | 'confirmation';
 const form = ref<HTMLFormElement>();
 const touched = ref<Partial<Record<Field, boolean>>>({});
@@ -72,7 +71,7 @@ async function restoreSession() {
 }
 function sessionExpired() {
   if (!user.value) return;
-  user.value = null; showForm.value = true; mode.value = 'login'; journeyKey.value++;
+  user.value = null; showForm.value = true; mode.value = 'login';
   canImport.value = false; showBank.value = false;
   password.value = ''; confirmation.value = '';
   resetValidation();
@@ -101,7 +100,7 @@ async function submit() {
     user.value = mode.value === 'register'
       ? await authApi.register({ ...credentials, display_name: displayName.value.trim() })
       : await authApi.login(credentials);
-    password.value = ''; confirmation.value = ''; showForm.value = false; journeyKey.value++;
+    password.value = ''; confirmation.value = ''; showForm.value = false;
     resetValidation();
     await refreshImportAccess();
   } catch (reason) {
@@ -120,7 +119,6 @@ async function logout() {
     canImport.value = false; showBank.value = false;
     username.value = ''; displayName.value = ''; password.value = ''; confirmation.value = '';
     resetValidation();
-    journeyKey.value++;
   } catch (reason) { error.value = message(reason); }
   finally { busy.value = false; }
 }
@@ -186,7 +184,7 @@ function guest() {
       <div class="account-links"><button class="secondary" :disabled="busy" @click="switchMode">{{ mode === 'register' ? '已有账号？去登录' : '没有账号？去注册' }}</button><button class="secondary" :disabled="busy" @click="guest">先以游客体验</button></div>
       </section>
     </div>
-    <div v-else :key="journeyKey"><QuestionBank v-if="showBank" @close="showBank = false" /><slot v-else :user="user" /></div>
+    <div v-else><QuestionBank v-if="showBank" @close="showBank = false" /><slot v-else :user="user" /></div>
   </template>
 </template>
 

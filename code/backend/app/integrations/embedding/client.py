@@ -18,9 +18,9 @@ class EmbeddingUnavailable(Exception):
 
 
 def local_endpoint(base_url: str) -> bool:
-    """Literal loopback destinations must not be routed through shell proxy variables."""
+    """Bypass shell proxies for loopback and the Docker host."""
     host = urlsplit(base_url).hostname
-    if host and host.lower().rstrip(".") == "localhost":
+    if host and host.lower().rstrip(".") in {"localhost", "host.docker.internal"}:
         return True
     try:
         return ipaddress.ip_address(host or "").is_loopback
@@ -66,7 +66,7 @@ class CompatibleEmbedder:
             return []
         settings = self.settings
         key = settings.rag_embedding_api_key.get_secret_value().strip()
-        base_url = settings.rag_embedding_base_url.rstrip("/")
+        base_url = settings.rag_embedding_request_url
         if not key or not base_url or not settings.rag_embedding_model:
             raise EmbeddingUnavailable(
                 "请配置 RAG Embedding 的地址、模型和密钥；本地 Ollama 的密钥可填 ollama。",

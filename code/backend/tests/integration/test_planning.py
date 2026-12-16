@@ -196,3 +196,12 @@ def test_reading_pretest_unlocks_planning(tmp_path):
     assert proposal.status_code == 200, proposal.text
     assert proposal.json()["status"] == "candidate"
     assert client.get("/api/v1/learning/progress").json()["state"]["topic"] is None
+    plan_id = proposal.json()["plan_id"]
+    explanation = client.post(
+        f"/api/v1/learning/plans/{plan_id}/explanation", json={"request_id": str(uuid4())}
+    ).json()
+    assert explanation["source"] == "rule"
+    assert "阅读达到四级参考任务" in explanation["summary"]
+    total = attempt["result"]["writing"]["basic_total"]
+    assert f"基础书写 {total} 题答对 {total} 题" in explanation["summary"]
+    assert explanation["unit_reasons"][0]["evidence_ids"] == [attempt["id"]]

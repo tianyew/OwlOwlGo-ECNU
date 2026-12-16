@@ -84,6 +84,8 @@ export function installLearning(initial = savedFixture()) {
     Object.assign(prefs, body, { version: prefs.version + 1 });
     return structuredClone(prefs);
   });
+  vi.spyOn(planApi, 'library').mockResolvedValue([]);
+  vi.spyOn(planApi, 'position').mockResolvedValue({});
   vi.spyOn(planApi, 'current').mockImplementation(async () => ({
     plan: plans.current, candidate: plans.candidate, requires_replanning: false,
   }));
@@ -119,6 +121,9 @@ export function installLearning(initial = savedFixture()) {
     const topic = result.topic ?? '';
     return {
       result: structuredClone(result),
+      summary: result.correct === result.total && store.saved.state.completed[topic]?.length === 5
+        ? { new_total: 5, new_correct: 5, missed_total: 0, recovered: 0, review: null }
+        : undefined,
       completed_units: (store.saved.state.completed[topic] ?? []).length,
       topic_completion: store.saved.topic_completion[topic] ?? false,
       profile: structuredClone(store.saved.profile),

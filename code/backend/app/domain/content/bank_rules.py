@@ -88,6 +88,9 @@ def quiz_item(doc: dict) -> dict:
         "answer": doc.get("answer"),
         "explanation": doc.get("explanation") or "",
         "source_question_id": doc["id"],
+        "knowledge_point": doc.get("knowledge_points", ""),
+        "dimension": doc.get("language_dimension") or doc.get("skill") or "other",
+        "bloom": doc.get("bloom_level") or "other",
         "version": doc.get("version", 1),
         "question_type": doc.get("question_type"),
     }

@@ -21,6 +21,12 @@ class AcceptRequest(BaseModel):
     request_id: str = Field(min_length=8, max_length=64)
     base_plan_version: int = Field(ge=0)
     revision: int = Field(ge=0)
+    confirm_switch: bool = False
+
+
+class PlanPosition(BaseModel):
+    version: int = Field(ge=1)
+    unit_id: str = Field(min_length=1, max_length=128)
 
 
 class ExplanationRequest(BaseModel):

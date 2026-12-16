@@ -332,6 +332,12 @@ def save_attempt_draft(attempt_id: str, body: AttemptDraft, request: Request, us
 @router.post("/quiz-attempts/{attempt_id}/submissions", dependencies=[Depends(same_origin)])
 def submit_attempt(attempt_id: str, body: SubmitUnitQuiz, request: Request, user: User):
     attempt = request.app.state.questions.get_attempt(attempt_id, user.id)
+    if attempt.get("lesson_id"):
+        if body.lesson_id != attempt["lesson_id"]:
+            raise ApiError(409, "试卷与正文版本不匹配。", "lesson_changed")
+        from app.api.endpoints.learning import submit
+
+        return submit(attempt["quiz_id"], body, request, user)
     snapshot = request.app.state.questions.frozen_quiz(user.id, attempt["quiz_id"])
     if snapshot is None:
         raise ApiError(404, "未找到该测验实例。", "attempt_not_found")

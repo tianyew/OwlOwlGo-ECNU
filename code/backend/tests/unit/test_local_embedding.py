@@ -10,7 +10,11 @@ import httpx
 import pytest
 
 from app.core.config import Settings
-from app.integrations.embedding.client import CompatibleEmbedder, EmbeddingUnavailable
+from app.integrations.embedding.client import (
+    CompatibleEmbedder,
+    EmbeddingUnavailable,
+    local_endpoint,
+)
 from app.services import knowledge_cli
 
 
@@ -66,6 +70,29 @@ def settings(base_url):
         rag_embedding_dimensions=2,
         rag_embedding_timeout=2,
     )
+
+
+def test_docker_routes_local_ollama_without_changing_embedding_key():
+    local = settings("http://127.0.0.1:11434/v1")
+    docker_url = "http://host.docker.internal:11434/v1"
+    docker = local.model_copy(update={"rag_ollama_docker_base_url": docker_url})
+    assert local.rag_embedding_request_url == local.rag_embedding_base_url
+    assert local_endpoint(docker.rag_embedding_request_url)
+
+    def respond(request):
+        assert str(request.url) == docker_url + "/embeddings"
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+
+    client = CompatibleEmbedder(docker, transport=httpx.MockTransport(respond))
+    assert client.key == CompatibleEmbedder(local).key
+    assert client.embed(["你好"]) == [[1, 0]]
+
+
+def test_docker_keeps_remote_embedding_provider():
+    remote = settings("https://embedding.example.invalid/v1")
+    remote.rag_ollama_docker_base_url = "http://host.docker.internal:11434/v1"
+    assert remote.rag_embedding_request_url == remote.rag_embedding_base_url
+    assert not local_endpoint(remote.rag_embedding_request_url)
 
 
 def test_local_model_works_even_when_shell_proxy_is_broken(monkeypatch):

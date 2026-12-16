@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 from contextlib import ExitStack
+from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
 from urllib.error import URLError
@@ -55,7 +56,7 @@ def assert_compact_buttons(group):
         "return { x: r.x, y: r.y, width: r.width, height: r.height }; })"
     )
     assert len(boxes) >= 2
-    for left, right in zip(boxes, boxes[1:]):
+    for left, right in pairwise(boxes):
         assert abs(left["y"] - right["y"]) <= 2
         assert 0 <= right["x"] - (left["x"] + left["width"]) <= 12
 
@@ -122,7 +123,7 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             "    global plan_calls\n"
             "    if 'allowed_unit_ids' in prompt:\n"
             "        plan_calls += 1\n"
-            "        if plan_calls == 1: return '{}'\n"
+            "        if plan_calls <= 2: return '{}'\n"
             "        return json.dumps({'summary': '按本课目标和每天时间循序安排学习。', "
             "'unit_reasons': [{'unit_id': u['unit_id'], 'text': '根据本课目标练习。', "
             "'evidence_ids': [evidence['diagnosis']['diagnosis_id']]} for u in evidence['units'] "
@@ -143,10 +144,12 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             "'text': '刚才我语气不好，对不起，等你愿意时我们再聊聊。'}\n"
             "        if evidence['message'] == '把刚才那个例句再解释一下':\n"
             "            assert evidence['context']['recent_dialogue']\n"
-            "            assert evidence['context']['teaching_preferences']['explanation_language'] == 'en'\n"
+            "            prefs = evidence['context']['teaching_preferences']\n"
+            "            assert prefs['explanation_language'] == 'en'\n"
             "        return {**value, 'source_ids': "
             "[hit['chunk_id'] for hit in evidence['retrieved_materials']]}\n"
-            "app = create_app(companion_repository=MemoryRepository(), companion_model=RagModel())\n"
+            "app = create_app(companion_repository=MemoryRepository(), "
+            "companion_model=RagModel())\n"
             "from unittest.mock import Mock\n"
             "app.state.companion.retrieval = Mock()\n"
             "app.state.companion.retrieval.search.return_value = RetrievalResult("
@@ -161,7 +164,10 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
                            tmp_path / "backend.log")
         vite_options = {"server": {"host": "127.0.0.1", "port": web_port, "strictPort": True,
                                     "proxy": {"/api": {"target": api_url}}}}
-        vite_script = f"import {{createServer}} from 'vite'; await (await createServer({json.dumps(vite_options)})).listen()"
+        vite_script = (
+            "import {createServer} from 'vite'; "
+            f"await (await createServer({json.dumps(vite_options)})).listen()"
+        )
         web = start_server(stack, ["node", "--input-type=module", "-e", vite_script],
                            frontend, env, tmp_path / "frontend.log")
         wait_ready(f"{api_url}/api/v1/learning/curriculum", api)
@@ -198,10 +204,15 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         if generated_lessons:
             retry = page.get_by_role("button", name="重新生成 AI 说明", exact=True)
             expect(retry).to_be_visible()
-            expect(page.get_by_text("AI 说明未通过内容或引用校验，可以重试。", exact=True)).to_be_visible()
+            expect(page.get_by_text(
+                "AI 说明未通过内容或引用校验，可以重试。", exact=True,
+            )).to_be_visible()
+            expect(page.locator(".plan-explanation")).to_contain_text("一级阅读证据暂不足")
             retry.click()
             expect(page.get_by_text("AI 生成说明", exact=True)).to_be_visible()
-            expect(page.get_by_text("按本课目标和每天时间循序安排学习。", exact=True)).to_be_visible()
+            expect(page.get_by_text(
+                "按本课目标和每天时间循序安排学习。", exact=True,
+            )).to_be_visible()
             page.screenshot(path=str(tmp_path / "compact-plan-desktop.png"))
             page.get_by_role("group", name="账号操作").scroll_into_view_if_needed()
             page.screenshot(path=str(tmp_path / "compact-account-desktop.png"))
@@ -213,6 +224,13 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         lesson = page.get_by_role("region", name="课程正文")
         if generated_lessons:
             expect(lesson).to_contain_text("AI 生成课程")
+            lesson.get_by_text("重新生成正文", exact=True).click()
+            lesson.get_by_text("取消", exact=True).click()
+            lesson.get_by_text("重新生成正文", exact=True).click()
+            lesson.get_by_text("确认生成新版", exact=True).click()
+            expect(lesson).to_contain_text("新正文预览")
+            lesson.get_by_text("保留原文", exact=True).click()
+            expect(lesson).not_to_contain_text("新正文预览")
             # Reproduce an untouched post-test draft retained while returning to a lesson.
             saved = page.request.get(url + "/api/v1/learning/progress").json()
             saved["state"]["drafts"]["post-travel"] = {
@@ -281,6 +299,45 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             expect(lesson).to_contain_text("本课正文生成未成功")
         quiz = page.locator(".practice-quiz")
         expect(quiz.locator(".practice-question")).to_have_count(len(answers))
+        if not generated_lessons:
+            # A wrong answer must affect the next lesson even when the model is offline.
+            for i, question in enumerate(quiz.locator(".practice-question").all()):
+                question.locator("label.practice-option").nth(1 - i).click()
+            quiz.get_by_role("button", name="提交答案").click()
+            expect(quiz).to_contain_text("下一步先练「方位词」")
+            page.get_by_role("navigation", name="单元底部分页").get_by_text("下一单元").click()
+            focus = page.get_by_label("学习重点", exact=True)
+            expect(focus).to_contain_text("书店在邮局左边")
+            focus.get_by_text("查看提示或示例").click()
+            expect(focus).to_contain_text("邮局在书店右边")
+            page.get_by_role("button", name="学习画像", exact=True).click()
+            expect(page.get_by_text("各方向最近表现")).to_be_visible()
+            page.screenshot(path=str(tmp_path / "profile.png"), full_page=True)
+            page.get_by_role("button", name="去复习", exact=True).click()
+            review = page.locator(".review-page")
+            expect(review.locator(".question-list button")).to_have_count(2)
+            expect(review.locator(".answers .hit")).to_contain_text("正确答案")
+            companion = page.locator(".record-tools .companion-inline")
+            companion.click()
+            expect(page.get_by_role("dialog")).to_be_visible()
+            page.get_by_role("dialog").get_by_role("button", name="收起 AI 伴学").click()
+            expect(page.locator(".companion-launcher")).to_have_count(0)
+            page.screenshot(path=str(tmp_path / "review.png"), full_page=True)
+            review.get_by_role("button", name="下一题").click()
+            expect(review.locator(".step")).to_have_text("2 / 2")
+            review.get_by_text("查看原课程").click()
+            page.get_by_text("← 返回错题").click()
+            expect(review.locator(".step")).to_have_text("2 / 2")
+            page.set_viewport_size({"width": 390, "height": 844})
+            review.get_by_role("button", name="全部错题").click()
+            expect(review.locator(".step")).to_have_text("1 / 2")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.screenshot(path=str(tmp_path / "review-mobile.png"), full_page=True)
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.get_by_role("button", name="我的学习", exact=True).click()
+            expect(page.locator(".companion-launcher")).to_be_visible()
+            page.get_by_role("navigation", name="单元底部分页").get_by_text("上一单元").click()
+            quiz.get_by_role("button", name="重新练习").click()
         for question, answer in zip(quiz.locator(".practice-question").all(), answers, strict=True):
             option = question.get_by_role("radio").nth(answer)
             option.press("Space")
@@ -289,12 +346,20 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
         expect(submit).to_be_enabled()
         submit.press("Enter")
         expect(quiz.locator(".quiz-result")).to_contain_text("100 分")
+        if not generated_lessons:
+            expect(focus).not_to_contain_text("方位词")
+            page.get_by_role("button", name="学习画像", exact=True).click()
+            expect(page.get_by_text("读写前测起点")).to_be_visible()
+            expect(page.get_by_text("已改对 2 道 · 待复习 0 道")).to_be_visible()
+            page.get_by_role("button", name="我的学习", exact=True).click()
         expect(page.get_by_text("本方向已完成 1 / 5 个单元")).to_be_visible()
         page.reload()
         page.get_by_role("button", name="我的学习", exact=True).click()
         expect(page.get_by_text("本方向已完成 1 / 5 个单元")).to_be_visible()
         if generated_lessons:
-            expect(page.get_by_role("region", name="课程正文")).to_contain_text("根据前测，本课先辨认地点")
+            expect(page.get_by_role("region", name="课程正文")).to_contain_text(
+                "根据前测，本课先辨认地点"
+            )
             page.get_by_role("navigation", name="单元底部分页").get_by_role(
                 "button", name="下一单元 →", exact=True,
             ).click()
@@ -308,8 +373,42 @@ def test_registration_pretest_plan_and_unit_completion(tmp_path, generated_lesso
             assistant.get_by_role("button", name="隐藏伴学悬浮形象", exact=True).click()
             page.get_by_role("button", name="学习方向", exact=True).click()
             page.get_by_role("button", name="生成安排", exact=True).click()
+            expect(page.get_by_text("这个方向已有课程")).to_be_visible()
+            page.get_by_role("button", name="预览新安排", exact=True).click()
             expect(page.get_by_role("group", name="候选学习安排操作")).to_be_visible()
             assert_compact_buttons(page.get_by_role("group", name="候选学习安排操作"))
             assert_compact_buttons(page.get_by_role("group", name="账号操作"))
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(tmp_path / "compact-plan-mobile.png"), full_page=True)
+            page.get_by_role("button", name="取消", exact=True).click()
+            page.get_by_role("button", name="我的课程", exact=True).click()
+            library = page.get_by_role("region", name="我的课程")
+            travel = library.locator("article.course").filter(has_text="旅游出行")
+            expect(travel).to_contain_text("交通路线与换乘")
+            travel.locator("summary").click()
+            expect(travel).to_contain_text("最近小测 100 分")
+            travel.get_by_role("button", name="回看当前正文", exact=False).first.click()
+            expect(library).to_contain_text("根据前测，本课先辨认地点")
+            library.get_by_text("← 返回我的课程").click()
+            travel.locator("summary").click()
+            travel.get_by_role("button", name="回看其他版本").click()
+            library.get_by_text("使用这版正文", exact=True).click()
+            library.get_by_text("确认切换正文", exact=True).click()
+            expect(library).to_contain_text("正文版本已切换")
+            travel.locator("summary").click()
+            expect(travel.get_by_role("button", name="回看其他版本")).to_contain_text("100 分")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            campus = library.locator("article.course").filter(has_text="校园交流")
+            campus.get_by_role("button", name="创建课程").click()
+            page.get_by_role("button", name="生成安排", exact=True).click()
+            page.get_by_role("button", name="接受计划", exact=True).click()
+            page.get_by_role("button", name="确认切换", exact=True).click()
+            expect(page.locator(".unit-page-heading")).to_contain_text("校园地点与路线")
+            page.get_by_role("button", name="我的课程", exact=True).click()
+            page.once("dialog", lambda dialog: dialog.accept())
+            travel.get_by_role("button", name="恢复这版课程").click()
+            expect(page.locator(".unit-page-heading")).to_contain_text("交通路线与换乘")
+            expect(page.get_by_text("本方向已完成 1 / 5 个单元")).to_be_visible()
+            page.reload()
+            page.get_by_role("button", name="我的学习", exact=True).click()
+            expect(page.locator(".unit-page-heading")).to_contain_text("交通路线与换乘")

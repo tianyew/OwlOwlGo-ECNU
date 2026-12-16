@@ -13,7 +13,10 @@ from app.domain.content.lessons import (
     lesson_prompt,
     validate_lesson,
 )
+from app.domain.learner.profile import weak_points
+from app.domain.learner.study_focus import focus_for
 from app.integrations.llm.deepseek import AnalysisUnavailable, DeepSeekClient
+from app.services.hsk_materials import citation, lesson_materials
 from app.services.planning import current_diagnosis
 
 logger = logging.getLogger(__name__)
@@ -37,6 +40,10 @@ def context(app, user_id, unit_id, plan_id):
     diagnosis = current_diagnosis(record)
     if diagnosis is None:
         raise ApiError(409, "请先完成前测，再生成课程正文。", "lesson_diagnosis_required")
+    if plan["source_versions"]["diagnosis_id"] != diagnosis["diagnosis_id"]:
+        raise ApiError(
+            409, "前测已更新，请重新规划，原正文可在我的课程回看。", "lesson_source_stale"
+        )
     pretest = current_pretest(record)
     if pretest and pretest.get("result"):
         report = pretest["result"]
@@ -84,6 +91,10 @@ def context(app, user_id, unit_id, plan_id):
             ],
         }
     payload = {
+        "weak_points": weak_points(record, plan["topic_id"]),
+        "study_focus": focus_for(
+            record["submissions"], pretest.get("result") if pretest else None, plan["topic_id"]
+        ),
         "topic": topic["title"],
         "goal": plan["goal"],
         "self_reported_level": plan.get("self_reported_level", "unknown"),
@@ -130,35 +141,95 @@ def public(row, unit, source):
         "content": row.get("content") if row and row["status"] == "ready" else None,
         "model": row.get("model") if row else None,
         "generated_at": row.get("updated_at").isoformat() if row else None,
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": row["source"]["prompt_version"] if row else source["prompt_version"],
         "failure_code": row.get("failure_code") if row else None,
+        "retrieval": row.get("retrieval") if row else None,
     }
+
+
+def archive(app, user_id, lesson_id):
+    row = app.state.lessons.ready(user_id, lesson_id)
+    if row is None:
+        raise ApiError(404, "未找到已保存的正文。", "lesson_not_found")
+    source = row["source"]
+    return public(row, source["input"]["base_unit"], source)
+
+
+def _selected(app, user_id, plan, unit_id, key):
+    lesson_id = plan.get("lesson_ids", {}).get(unit_id)
+    if lesson_id:
+        row = app.state.lessons.ready(user_id, lesson_id)
+        if not row or row["source"]["unit_id"] != unit_id:
+            raise ApiError(409, "原正文暂时无法读取，请刷新课程库。", "lesson_missing")
+        return row
+    # A prompt update changes the generation key, but must not replace an existing lesson.
+    return app.state.lessons.original(
+        user_id, plan["plan_id"], unit_id, plan["source_versions"]["diagnosis_id"], CONTENT_VERSION
+    ) or app.state.lessons.get(user_id, key)
 
 
 def read(app, user_id, unit_id, plan_id):
     key, source, unit = context(app, user_id, unit_id, plan_id)
-    return public(app.state.lessons.get(user_id, key), unit, source)
+    plan = app.state.plans.get(user_id, plan_id)
+    return public(_selected(app, user_id, plan, unit_id, key), unit, source)
+
+
+def select(app, user_id, unit_id, body):
+    key, source, unit = context(app, user_id, unit_id, body.plan_id)
+    plan = app.state.plans.get(user_id, body.plan_id)
+    current = _selected(app, user_id, plan, unit_id, key)
+    row = app.state.lessons.ready(user_id, body.lesson_id)
+    if not row or row["source"]["unit_id"] != unit_id or not (
+        body.lesson_id == plan.get("inherited_lessons", {}).get(unit_id)
+        or (row["source"]["plan_id"] == body.plan_id
+            and row["source"]["diagnosis_id"] == source["diagnosis_id"]
+            and row["source"]["content_version"] == CONTENT_VERSION)
+    ):
+        raise ApiError(404, "未找到该单元的正文版本。", "lesson_not_found")
+    if (plan["version"] != body.version or not current or current["status"] != "ready"
+            or current["_id"] not in {body.lesson_id, body.current_lesson_id}
+            or not app.state.plans.select_lesson(plan, unit_id, body.lesson_id)):
+        raise ApiError(409, "正文已变化，请刷新后再选择。", "lesson_conflict")
+    return public(row, unit, source)
 
 
 def generate(app, user_id, unit_id, body):
     key, source, unit = context(app, user_id, unit_id, body.plan_id)
     repo = app.state.lessons
-    row, token = repo.claim(user_id, key, body.request_id, source)
+    plan = app.state.plans.get(user_id, body.plan_id)
+    selected = _selected(app, user_id, plan, unit_id, key)
+    generation_key = key
+    if body.replace_lesson_id:
+        if (not selected or selected["status"] != "ready"
+                or selected["_id"] != body.replace_lesson_id):
+            raise ApiError(409, "原正文已变化，请刷新后再生成。", "lesson_conflict")
+        source["replaces"] = body.replace_lesson_id
+        generation_key = hashlib.sha256(
+            f"{key}:{body.replace_lesson_id}:{body.request_id}".encode()
+        ).hexdigest()
+    elif selected and selected["status"] == "ready":
+        return public(selected, unit, source)
+    row, token = repo.claim(user_id, generation_key, body.request_id, source)
     if token is None:
         return public(row, unit, source)
     try:
+        hits, status, level = lesson_materials(app.state.retrieval, source["input"])
+        evidence = {**source["input"], "hsk_materials": [hit.text for hit in hits],
+                    "target_difficulty": level}
         raw = DeepSeekClient(app.state.settings).complete(
             lesson_prompt(),
-            source["input"],
+            evidence,
             max_tokens=6500,
         )
         content = validate_lesson(raw, unit)
         # Do not commit late output after a plan/diagnosis/content change.
         latest_key, _, _ = context(app, user_id, unit_id, body.plan_id)
-        if latest_key != key:
-            raise ApiError(409, "前测或课程已变化，请重新打开单元。", "lesson_source_stale")
+        latest = app.state.plans.current(user_id)
+        if latest_key != key or not latest or latest["version"] != plan["version"]:
+            raise ApiError(409, "学习记录已更新，请重新打开单元。", "lesson_source_stale")
     except ApiError:
-        repo.finish(user_id, key, token, {"status": "failed", "failure_code": "source_stale"})
+        repo.finish(user_id, generation_key, token,
+                    {"status": "failed", "failure_code": "source_stale"})
         raise
     except (AnalysisUnavailable, ValueError, KeyError, TypeError) as exc:
         failure_code = (
@@ -169,7 +240,7 @@ def generate(app, user_id, unit_id, body):
         logger.warning("lesson_generation_failed reason=%s", failure_code)
         row = repo.finish(
             user_id,
-            key,
+            generation_key,
             token,
             {
                 "status": "failed",
@@ -179,11 +250,13 @@ def generate(app, user_id, unit_id, body):
         return public(row, unit, source)
     row = repo.finish(
         user_id,
-        key,
+        generation_key,
         token,
         {
             "status": "ready",
             "content": content,
+            "retrieval": {"status": status, "difficulty": level,
+                          "sources": [citation(hit) for hit in hits]},
             "model": app.state.settings.deepseek_model,
             "failure_code": None,
         },

@@ -2,6 +2,9 @@
 
 from datetime import UTC, datetime
 
+from app.domain.intervention.guardrails import blocked_chat
+from app.domain.learner.points import point_for
+
 DIMENSIONS = {
     "phonetics": "拼音与声调",
     "vocabulary": "词汇与句式",
@@ -69,51 +72,62 @@ def latest_by_source(records: list[dict]) -> dict:
     }
 
 
-def latest_wrong(submissions: dict, quizzes: dict, *, targeted: bool = False) -> dict:
+def latest_wrong(submissions: dict, quizzes: dict, *, targeted: bool = False,
+                 variants=None) -> dict:
     units = {
         (quiz["topic"], question["source_question_id"]): quiz_id.removeprefix("unit-")
         for quiz_id, quiz in quizzes.items() if quiz["kind"] == "unit"
         for question in quiz["questions"]
     }
     latest = latest_by_source(formal_records(submissions))
+    practices = {(v["submission_id"], v["source_question_id"]): v
+                 for v in (variants or {}).values()}
     wrong = sorted(source for source, (_, item) in latest.items() if not item["is_correct"])
     wrong.sort(key=lambda source: latest[source][0].get("created_at") or "", reverse=True)
     cells = {}
     if targeted:
         for _, item in latest.values():
-            key = (item["dimension"], item["bloom"])
+            key = (item.get("dimension"), item.get("bloom"))
             cells.setdefault(key, []).append(item)
         cells = {key: statistics(items) for key, items in cells.items() if len(items) >= 2}
 
         def priority(source):
             item = latest[source][1]
-            cell = cells.get((item["dimension"], item["bloom"]))
+            cell = cells.get((item.get("dimension"), item.get("bloom")))
             return cell["latest_score"] if cell else 101
 
         wrong.sort(key=priority)
+        wrong.sort(key=lambda source: bool(practices.get(
+            (latest[source][0]["submission_id"], source), {}
+        ).get("result", {}).get("is_correct")))
     items = []
     for source in wrong[:10]:
         result, item = latest[source]
-        cell = cells.get((item["dimension"], item["bloom"]))
+        cell = cells.get((item.get("dimension"), item.get("bloom")))
         reason = "最近一次正式作答仍答错。"
         if cell:
-            dimension = DIMENSIONS[item["dimension"]]
-            bloom = BLOOM[item["bloom"]]
+            dimension = DIMENSIONS.get(item.get("dimension"), "综合能力")
+            bloom = BLOOM.get(item.get("bloom"), "综合应用")
             reason = (
                 f"优先巩固「{dimension} × {bloom}」："
                 f"该格最近答对 {cell['latest_correct']} / {cell['evidence_count']} 道不同题。"
             )
         elif targeted:
             reason = "该能力格的独立题目较少，按最近一次答错推荐。"
+        variant = practices.get((result["submission_id"], source))
         items.append({
             **item,
             "submission_id": result["submission_id"],
             "quiz_id": result["quiz_id"],
             "topic_id": result["topic"],
-            "unit_id": units.get((result["topic"], source)),
+            "unit_id": (result["quiz_id"].removeprefix("unit-") if result["kind"] == "unit"
+                        else units.get((result["topic"], source))),
             "reason": reason,
             "last_submitted_at": result.get("created_at"),
-            "practice_available": False,
+            "point": point_for(result, item),
+            "practice_available": True,
+            "variant_status": ("answered" if variant.get("result") else "ready")
+            if variant else "missing",
         })
     return {
         "policy_version": "profile-review-v1" if targeted else "latest-wrong-v1",
@@ -122,7 +136,37 @@ def latest_wrong(submissions: dict, quizzes: dict, *, targeted: bool = False) ->
     }
 
 
-def build_profile(submissions: dict) -> dict:
+def point_statistics(records, variants=None):
+    groups = {}
+    for record in records:
+        for item in record["items"]:
+            point = point_for(record, item)
+            group = groups.setdefault(point["point_id"], {
+                **point, "items": [], "practice_count": 0, "practice_correct": 0,
+            })
+            group["items"].append(item)
+            group["last_answered"] = record.get("created_at")
+    for variant in (variants or {}).values():
+        group = groups.get(variant["point_id"])
+        if group and variant.get("result"):
+            group["practice_count"] += 1
+            group["practice_correct"] += int(variant["result"]["is_correct"])
+    for group in groups.values():
+        group.update(statistics(group.pop("items")))
+    return sorted(groups.values(), key=lambda g: (g["latest_score"], -g["evidence_count"]))
+
+
+def weak_points(record, topic):
+    points = point_statistics(formal_records(record["submissions"]), record.get("variants"))
+    return [
+        {k: p[k] for k in ("name", "evidence_count", "latest_correct",
+                           "practice_count", "practice_correct")}
+        for p in points if p["topic_id"] == topic and p["latest_score"] < 70
+        and len(p["name"]) <= 160 and not blocked_chat(p["name"])
+    ][:3]
+
+
+def build_profile(submissions: dict, variants=None) -> dict:
     records = formal_records(submissions)
     items = [item for record in records for item in record["items"]]
     matrix = [
@@ -137,25 +181,27 @@ def build_profile(submissions: dict) -> dict:
                         [
                             item
                             for item in items
-                            if item["dimension"] == dimension and item["bloom"] == bloom
+                            if item.get("dimension") == dimension and item.get("bloom") == bloom
                         ]
                     ),
                 }
                 for bloom, bloom_name in BLOOM.items()
             ],
-            **statistics([item for item in items if item["dimension"] == dimension]),
+            **statistics([item for item in items if item.get("dimension") == dimension]),
         }
         for dimension, name in DIMENSIONS.items()
     ]
-    knowledge = [
+    categories = [
         {"name": category, **statistics([item for item in items if item["category"] == category])}
         for category in dict.fromkeys(item["category"] for item in items)
     ]
-    weak = [item["name"] for item in knowledge if item["score"] < 70]
+    knowledge = point_statistics(records, variants)
+    weak = list(dict.fromkeys(item["name"] for item in knowledge if item["latest_score"] < 70))
     return {
         "policy_version": PROFILE_VERSION,
         "matrix": matrix,
         "knowledge_points": knowledge,
+        "category_scores": categories,
         "submission_count": len(records),
         "has_review_items": any(
             not item["is_correct"] for _, item in latest_by_source(records).values()
