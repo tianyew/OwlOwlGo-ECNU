@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from functools import wraps
 from time import monotonic, sleep
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -90,6 +90,81 @@ class MongoKnowledgeRepository:
             if monotonic() >= deadline:
                 raise KnowledgeStorageUnavailable("New knowledge generation is not indexed yet")
             sleep(0.25)
+
+    def _public_sources(self, target_key):
+        # Reuse the approved chunk boundaries, including the custom HSK segmentation.
+        docs = self.db.rag_documents.find({
+            "deleted": False,
+            "spec.review_status": "approved",
+            "spec.visibility": "public",
+            "spec.answer_visibility": "teaching",
+            "embedding_key": {"$ne": target_key},
+        }).sort("_id", 1)
+        for doc in docs:
+            rows = list(self.db.rag_chunks.find(
+                {"document_id": doc["_id"], "generation": doc["generation"]},
+                {"embedding": 0},
+            ).sort("ordinal", 1))
+            if not rows or any(
+                row["ordinal"] != i or not row["text"].strip()
+                or row["embedding_key"] != doc["embedding_key"]
+                or row["spec"] != doc["spec"]
+                for i, row in enumerate(rows)
+            ):
+                raise ValueError("Inconsistent knowledge source")
+            yield doc, rows
+
+    @storage_errors
+    def reembed_public(self, embedder, *, apply=False):
+        sources = list(self._public_sources(embedder.key))
+        totals = {"documents": len(sources), "chunks": sum(len(r) for _, r in sources),
+                  "apply": apply}
+        if not apply or not sources:
+            return totals
+        check_vector_index(self.db, self.index_name, self.dimensions)
+        staged = []
+        for doc, rows in sources:
+            if self.db.rag_documents.find_one({"_id": doc["_id"]}) != doc:
+                raise DocumentConflict("Source changed during migration")
+            # A retry can reuse complete but unpublished generations without another API call.
+            generation = uuid5(NAMESPACE_URL, f"{doc['generation']}:{embedder.key}").hex
+            target = [
+                {**row, "_id": f"{generation}:{i}", "generation": generation,
+                 "embedding_key": embedder.key}
+                for i, row in enumerate(rows)
+            ]
+            saved = list(self.db.rag_chunks.find({"generation": generation}).sort("ordinal", 1))
+            vectors = [row.pop("embedding") for row in saved]
+            if saved != target[:len(saved)]:
+                raise DocumentConflict("Staged chunks do not match source")
+            pending = target[len(saved):]
+            if pending:
+                vectors.extend(embedder.embed([row["text"] for row in pending]))
+            validate_vectors(vectors, len(rows), self.dimensions)
+            if pending:
+                self.db.rag_chunks.insert_many([
+                    {**row, "embedding": vector}
+                    for row, vector in zip(pending, vectors[len(saved):], strict=True)
+                ])
+            self._wait_generation(generation, vectors[0], len(rows))
+            staged.append((doc, generation))
+
+        # Publish together only after *every* generation is searchable. No API calls
+        # inside the transaction. A concurrent edit or deletion aborts the entire switch.
+        def publish(session):
+            for doc, generation in staged:
+                result = self.db.rag_documents.update_one(
+                    {"_id": doc["_id"], "revision": doc["revision"], "deleted": False,
+                     "generation": doc["generation"], "embedding_key": doc["embedding_key"]},
+                    {"$set": {"generation": generation, "embedding_key": embedder.key,
+                              "updated_at": datetime.now(UTC)}, "$inc": {"revision": 1}},
+                    session=session,
+                )
+                if result.matched_count != 1:
+                    raise DocumentConflict("Source changed during migration")
+
+        transaction(self.db, publish)
+        return totals
 
     @storage_errors
     def replace(self, document: KnowledgeDocument, fingerprint, embedding_key, chunks, vectors):

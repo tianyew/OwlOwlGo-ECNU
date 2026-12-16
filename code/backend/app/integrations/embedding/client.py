@@ -67,9 +67,13 @@ class CompatibleEmbedder:
         settings = self.settings
         key = settings.rag_embedding_api_key.get_secret_value().strip()
         base_url = settings.rag_embedding_request_url
-        if not key or not base_url or not settings.rag_embedding_model:
+        local = local_endpoint(base_url)
+        if not key or not base_url or not settings.rag_embedding_model or (
+            key == "ollama" and base_url.startswith("https://") and not local
+        ):
             raise EmbeddingUnavailable(
-                "请配置 RAG Embedding 的地址、模型和密钥；本地 Ollama 的密钥可填 ollama。",
+                "请检查后端 .env 中的 RAG_EMBEDDING_BASE_URL、"
+                "RAG_EMBEDDING_MODEL 和 RAG_EMBEDDING_API_KEY。",
                 reason="not_configured",
             )
         try:
@@ -78,7 +82,7 @@ class CompatibleEmbedder:
                 timeout=settings.rag_embedding_timeout,
                 transport=self.transport,
                 follow_redirects=False,
-                trust_env=not local_endpoint(base_url),
+                trust_env=not local,
             ) as client:
                 for start in range(0, len(texts), settings.rag_embedding_batch_size):
                     batch = texts[start : start + settings.rag_embedding_batch_size]
@@ -116,16 +120,13 @@ class CompatibleEmbedder:
                 message = f"向量服务返回 HTTP {status}，请检查密钥、访问权限或调用额度。"
             elif status == 404:
                 reason = "not_found"
-                message = (
-                    "向量服务返回 HTTP 404，请检查接口地址和模型名称；"
-                    "本地模型可用 ollama list 确认。"
-                )
+                message = "向量服务返回 HTTP 404，请检查向量接口基地址和模型名称。"
             else:
                 message = f"向量服务返回 HTTP {status}，请检查服务状态。"
             raise EmbeddingUnavailable(message, reason=reason) from None
         except httpx.TimeoutException:
             raise EmbeddingUnavailable(
-                "向量请求超时；请确认 Ollama 已启动，首次加载模型可先预热后重试。",
+                "向量请求超时，请检查服务状态和 RAG_EMBEDDING_TIMEOUT。",
                 reason="timeout",
             ) from None
         except httpx.ProxyError:
@@ -135,7 +136,7 @@ class CompatibleEmbedder:
             ) from None
         except httpx.ConnectError:
             raise EmbeddingUnavailable(
-                "无法连接向量服务；本地 Ollama 请确认应用正在运行且端口为 11434。",
+                "无法连接向量服务，请检查接口基地址及网络连接。",
                 reason="connection_failed",
             ) from None
         except httpx.HTTPError:

@@ -23,6 +23,7 @@
 | 代码评审 | [代码评审记录](software/code_review.md) | 课程七项检查、可复现问题、整改建议与签审要求 |
 | 软件设计 | [页面与功能设计](software/product-design.md) | 页面结构、用户旅程、功能优先级 |
 | 软件设计 | [数据模型](software/data-model.md) | 方向、诊断、计划修订、汉语内容、学习事件与复习关系 |
+| 接口调用 | [DeepSeek API 配置](software/deepseek-api.md) | 学习功能与 AI 伴学的环境变量、部署验证、调用参数和排查步骤 |
 | 接口调用 | [RAG 接口与调用方法](software/rag-api.md) | 入库授权、自动切片入库、检索参数、curl/Python/前端调用与联调验收 |
 | 助手模块 | [AI 学习助手](software/ai-assistant.md) | 独立练习、模型配置、提示与重试、MongoDB 初始化和接口 |
 | 规划说明 | [AI 说明与重试](software/planning-explanation.md) | 证据引用校验、规则回退原因、缓存与主动重试 |

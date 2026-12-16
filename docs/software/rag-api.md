@@ -30,9 +30,27 @@ AI 助手现已通过后端内部服务接入检索、引用校验与来源展�
 
 维护者需确认后端已设置 `RAG_ENABLED=true` 并重启，数据库已初始化，当前 Embedding 配置下已有可检索资料。CLI 检索成功不代表 HTTP 服务已经启用。
 
-### 本地 Ollama 与故障定位
+### 通义千问云端向量与旧库切换
 
-本地模型使用 `RAG_EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1`，密钥填非空占位值 `ollama`，模型名与 `ollama list` 一致，维度与模型输出一致。后端对 `localhost`、IPv4/IPv6 loopback 的向量请求固定直连，不继承终端的 HTTP/HTTPS/ALL_PROXY，避免 Clash 等代理导致终端与后端表现不同；远程服务仍遵循原有代理环境设置。
+后端只维护 `code/backend/.env`，变量见[无密钥模板](../../code/backend/.env.example)。根目录 `.env` 用于 Compose 数据库参数。把[百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key) 写到后端 `RAG_EMBEDDING_API_KEY`，不要填写 DeepSeek 密钥或本地占位值。模板使用北京区的 OpenAI 兼容基地址、[text-embedding-v4](https://help.aliyun.com/zh/model-studio/text-embedding-v4)、1024 维，每批最多 10 条。其他地域按密钥对应地域修改基地址。云端会收到待向量化的文本，包括运行时的检索问题，按服务商规则计费。
+
+新建空库先执行 `python -m app.services.knowledge_cli init` 再导入资料。迁移已初始化的旧库时，先备份并暂停知识库写入，保留旧后端运行。在 `code/backend` 下使用已安装依赖的 Python 环境，按顺序执行以下命令。
+
+```bash
+# 仅读取 MongoDB，统计与目标模型不匹配的当前公开教学资料
+python -m app.services.knowledge_cli reembed
+# 检测云端、初始化目标索引、生成向量并切换生效版本
+python -m app.services.knowledge_cli reembed --apply
+# 再次预检应显示 documents 与 chunks 均为 0
+python -m app.services.knowledge_cli reembed
+python -m app.services.knowledge_cli search "HSK三级词汇，图书馆"
+```
+
+迁移复用原始分块和来源，排除已删除、历史、内部、草稿和答案资料。所有新分块可检索后才在一个事务里切换活动版本，保留原向量。中断后可重跑，已写入的分块会复用。即使维度相同也不能用新模型查询旧向量。迁移完成后设置 `RAG_ENABLED=true`，重启本机后端。Docker 部署请在仓库根目录执行 `docker compose --env-file .env -f infrastructure/compose.yaml up -d --build backend gateway`，再验证检索。恢复迁移前的备份后也需执行这次迁移。
+
+### 可选本地 Ollama 与故障定位
+
+本地模型使用 `RAG_EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1`，密钥填非空占位值 `ollama`，模型名与 `ollama list` 一致，维度与模型输出一致。Docker Desktop 访问宿主机时另填 `RAG_OLLAMA_DOCKER_BASE_URL=http://host.docker.internal:11434/v1`。本地请求直连，远程服务遵循代理环境设置。
 
 在 `code/backend` 下执行 `.venv/bin/python -m app.services.knowledge_cli embedding-check` 可单独验证实际配置的模型、向量维度和环境变量覆盖项，不需要数据库，也不会写入资料。`init/check` 只验证数据库与索引，不测试模型连通性。成功应返回 `status=ready`；本地服务还返回 `loopback_proxy_bypassed=true`。
 

@@ -1,10 +1,10 @@
 """Single versioned source for lessons, assessments and objective scoring."""
 
 import json
-import os
 from copy import deepcopy
 from pathlib import Path
 
+from app.core.config import Settings
 from app.domain.content.posttest_bank import form_id, load_forms
 
 ROOT = Path(__file__).resolve().parent
@@ -55,7 +55,7 @@ for topic in CATALOG["topics"]:
 
 
 POSTTEST_IDS = {topic: f"post-{topic}" for topic in TOPIC_IDS}
-if bank_path := os.getenv("OWL_LOCAL_POSTTEST_BANK"):
+if bank_path := Settings().owl_local_posttest_bank:
     for topic, questions in load_forms(Path(bank_path), TOPIC_IDS).items():
         if len(questions) < 10:
             questions = []
