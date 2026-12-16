@@ -1,0 +1,10 @@
+# Deploy alongside the server's compose.yaml. Keep credentials in the server .env.
+services:
+  backend:
+    environment:
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek-flash}"
+      DEEPSEEK_TIMEOUT: "${DEEPSEEK_TIMEOUT:-45}"
+      COMPANION_API_KEY: "${COMPANION_API_KEY:-}"
+      COMPANION_BASE_URL: "${COMPANION_BASE_URL:-}"
+      COMPANION_MODEL: "${COMPANION_MODEL:-}"
