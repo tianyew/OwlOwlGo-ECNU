@@ -15,7 +15,30 @@
 
 将已推送的 [compose.override.yaml](compose.override.yaml) 同步到服务器发布目录，与线上 `compose.yaml` 和私有 `.env` 放在同一级。开发环境的 `infrastructure/compose.yaml` 使用不同的端口和构建目录，请保留线上主配置。
 
-覆盖文件仅将 DeepSeek 和 AI 伴学的六个变量传给 `backend`。两个密钥分别配置，未填写时对应功能使用原有降级逻辑。密钥只保存在发布目录的 `.env`，不提交到仓库。
+覆盖文件将学习分析、伴学和知识检索配置仅传给 `backend`。线上发布目录的 `.env` 提供 Compose 变量，密钥不提交到仓库。百炼向量服务使用独立的 `RAG_EMBEDDING_API_KEY`。模型、地址、版本、维度及索引名见[后端模板](../../code/backend/.env.example)，不要用模板覆盖线上数据库或登录配置。
+
+### 已有知识库切换到百炼
+
+先备份数据库并暂停知识库写入。同步新版后端与覆盖文件后，保留原服务运行，设置 `RAG_ENABLED=false`，在发布目录中使用已构建的新后端镜像执行一次性命令。初始化容器不接收模型密钥，迁移使用 `backend`。服务器覆盖文件对索引发布等待时间沿用后端默认值 20 秒，不传入 `RAG_PUBLICATION_TIMEOUT`。
+
+```bash
+docker compose config --quiet
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli embedding-check
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli reembed
+```
+
+核对待迁移数量。以下操作会将已审核的公开教学片段发送给百炼并产生调用费用。原向量保留，所有新片段可检索后才切换文档版本。
+
+```bash
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli reembed --apply
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli reembed
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli check
+docker compose run --rm --no-deps backend python -m app.services.knowledge_cli search "HSK三级词汇，图书馆"
+```
+
+再次预检应为零，且试查有相关命中。此时将发布目录的 `RAG_ENABLED` 改为 `true`，按下方命令重建后端。只更换同地域、同模型的密钥且其余配置不变时，无需重算向量。
+
+### 使配置生效
 
 在发布目录运行以下命令，Compose 会自动合并覆盖文件。以后修改 `.env` 后也需要重新创建后端容器，单独执行 `restart` 不会更新容器环境变量。
 
