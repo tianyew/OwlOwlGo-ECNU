@@ -131,7 +131,12 @@ LESSONS = {
         "indexes": [index([("user_id", 1), ("source.plan_id", 1), ("source.unit_id", 1)])],
     },
 }
-MODULES = {"learning": LEARNING, "content": CONTENT, "rag": RAG, "lessons": LESSONS}
+# Independent migration: an existing learning module keeps its original checksum.
+VARIANTS = {"learning_variants": LEARNING["learning_submissions"]}
+MODULES = {
+    "learning": LEARNING, "content": CONTENT, "rag": RAG, "lessons": LESSONS,
+    "review_variants": VARIANTS,
+}
 
 
 def digest(definition):

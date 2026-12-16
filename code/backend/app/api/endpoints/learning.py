@@ -19,11 +19,13 @@ from app.domain.content.catalog import (
 )
 from app.domain.learner.evidence import evidence
 from app.domain.learner.profile import formal_records, latest_wrong
+from app.domain.learner.study_focus import posttest_summary
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
 from app.schemas.content import AttemptDraft, QuizAttemptRequest
 from app.schemas.learning import SaveProgress
-from app.schemas.unit_quiz import ResetAssessment, SubmitUnitQuiz
+from app.schemas.unit_quiz import LessonQuizRequest, ResetAssessment, SubmitUnitQuiz
+from app.services import lesson_quiz, review_variants
 
 router = APIRouter(prefix="/api/v1/learning", tags=["learning"])
 
@@ -98,6 +100,11 @@ def read_quiz(quiz_id: str, request: Request, user: OptionalUser):
     return quiz_payload(quiz_id, request, user)
 
 
+@router.post("/quizzes/{quiz_id}/lesson", dependencies=[Depends(same_origin)])
+def open_lesson_quiz(quiz_id: str, body: LessonQuizRequest, request: Request, user: User):
+    return lesson_quiz.open_quiz(request.app, user.id, quiz_id, body.lesson_id)
+
+
 @router.post("/quiz-attempts", dependencies=[Depends(same_origin)])
 def create_learning_attempt(body: QuizAttemptRequest, request: Request, user: User):
     from app.api.endpoints.content import create_quiz_attempt
@@ -118,10 +125,18 @@ def save_learning_attempt_draft(
 
 
 def submit(quiz_id, body, request, user):
+    if body.lesson_id:
+        lesson = request.app.state.lessons.ready(user.id, body.lesson_id)
+        if not lesson or quiz_id != "unit-" + lesson["source"]["unit_id"]:
+            raise ApiError(404, "未找到对应的课程正文。", "lesson_not_found")
     answers = {item.question_id: item.selected_index for item in body.answers}
     if len(answers) != len(body.answers):
         raise HTTPException(422, "请勿重复提交同一道题。")
-    snapshot = request.app.state.questions.frozen_quiz(user.id, quiz_id)
+    questions = request.app.state.questions
+    snapshot = questions.frozen_quiz(user.id, quiz_id, body.lesson_id)
+    if body.lesson_id and not snapshot:
+        # Older clients opened the catalog or bank before attaching a lesson to their score.
+        snapshot = questions.frozen_quiz(user.id, quiz_id)
     if snapshot and snapshot.get("status") == "paused":
         raise ApiError(422, snapshot.get("pause_reason") or "本题已停用。", "attempt_paused")
     repo = request.app.state.learning
@@ -134,6 +149,7 @@ def submit(quiz_id, body, request, user):
             answers,
             body.revision,
             quiz_snapshot=snapshot if snapshot and snapshot.get("questions") else None,
+            lesson_id=body.lesson_id,
         )
     except KeyError:
         raise HTTPException(404, "测验不存在。") from None
@@ -142,7 +158,7 @@ def submit(quiz_id, body, request, user):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if snapshot and not repo.atomic_quiz_submission:
-        request.app.state.questions.mark_submitted(user.id, quiz_id, response["result"])
+        questions.mark_submitted(user.id, quiz_id, response["result"], snapshot.get("lesson_id"))
     response["progress"] = repo.without_unit_history(response["progress"])
     return response
 
@@ -197,6 +213,7 @@ def read_submission(submission_id: str, request: Request, user: User):
         "result": result,
         "topic_completion": progress["topic_completion"].get(topic, False),
         "completed_units": len(record["state"]["completed"].get(topic, [])),
+        "summary": posttest_summary(record["submissions"], result),
         "profile": progress["profile"],
     }
 
@@ -204,7 +221,27 @@ def read_submission(submission_id: str, request: Request, user: User):
 @router.get("/review-queue")
 def read_review_queue(request: Request, user: User, targeted: bool = False):
     record = request.app.state.learning.get(user.id)
-    return latest_wrong(record["submissions"], QUIZZES, targeted=targeted)
+    return latest_wrong(record["submissions"], QUIZZES, targeted=targeted,
+                        variants=record.get("variants"))
+
+
+@router.post("/review-variants", dependencies=[Depends(same_origin)])
+def open_review_variant(body: review_variants.VariantRequest, request: Request, user: User):
+    return review_variants.open_variant(request.app.state, user.id, body)
+
+
+@router.post("/review-variants/{variant_id}/answer", dependencies=[Depends(same_origin)])
+def answer_review_variant(
+    variant_id: str, body: review_variants.VariantAnswer, request: Request, user: User
+):
+    try:
+        saved = request.app.state.learning.answer_variant(user.id, variant_id, body.selected_index)
+    except UnitSubmissionConflict as exc:
+        raise conflict(exc) from None
+    if saved is None:
+        raise ApiError(404, "未找到这道练习。", "variant_not_found")
+    variant, profile = saved
+    return {"variant": review_variants.public(variant), "profile": profile}
 
 
 @router.get("/profile")

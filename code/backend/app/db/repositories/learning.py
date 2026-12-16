@@ -17,7 +17,8 @@ from app.domain.content.catalog import (
 from app.domain.learner.evidence import fingerprint
 from app.domain.learner.pretest import grade as grade_pretest
 from app.domain.learner.pretest import new_blueprint, public_attempt, public_report, validate_draft
-from app.domain.learner.profile import build_profile
+from app.domain.learner.profile import formal_records, latest_by_source
+from app.domain.learner.study_focus import learning_profile
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
 from app.schemas.learning import LearningState
 
@@ -205,6 +206,48 @@ class LearningRepository:
     def _update(self, user_id, operation):
         raise NotImplementedError
 
+    @staticmethod
+    def review_source(record, submission_id, source):
+        latest = latest_by_source(formal_records(record["submissions"])).get(source)
+        if not latest or latest[0]["submission_id"] != submission_id or latest[1]["is_correct"]:
+            return None
+        return latest
+
+    def save_variant(self, user_id, variant):
+        def update(record):
+            if not self.review_source(
+                record, variant["submission_id"], variant["source_question_id"]
+            ):
+                return None
+            return record.setdefault("variants", {}).setdefault(variant["id"], variant)
+
+        return self._update(user_id, update)
+
+    def answer_variant(self, user_id, variant_id, index):
+        def update(record):
+            variant = record.get("variants", {}).get(variant_id)
+            if variant is None:
+                return None
+            result = variant.get("result")
+            if result is not None:
+                if result["selected_index"] != index:
+                    raise UnitSubmissionConflict("这道变式题已作答，不能修改第一次答案。")
+            else:
+                if not self.review_source(
+                    record, variant["submission_id"], variant["source_question_id"]
+                ):
+                    raise UnitSubmissionConflict("原题作答已经更新，请刷新错题列表。")
+                variant["result"] = {
+                    "selected_index": index,
+                    "correct_index": variant["answer"],
+                    "is_correct": index == variant["answer"],
+                    "explanation": variant["explanation"],
+                    "answered_at": datetime.now(UTC).isoformat(),
+                }
+            return variant, self.without_unit_history(record)["profile"]
+
+        return self._update(user_id, update)
+
     def save(self, user_id, state, revision):
         def update(record):
             if record["revision"] != revision:
@@ -220,12 +263,18 @@ class LearningRepository:
         return self._update(user_id, update)
 
     def submit_quiz(
-        self, user_id, quiz_id, submission_id, version, answers, revision, quiz_snapshot=None
+        self, user_id, quiz_id, submission_id, version, answers, revision, quiz_snapshot=None,
+        lesson_id=None,
     ):
         expected = (quiz_snapshot or {}).get("content_version", CONTENT_VERSION)
         if version != expected:
             raise UnitSubmissionConflict("题目版本已更新，请重新加载测验。")
         graded = grade_quiz(quiz_snapshot, answers) if quiz_snapshot else grade(quiz_id, answers)
+        if quiz_snapshot and quiz_snapshot.get("lesson_id"):
+            graded.update(
+                lesson_id=lesson_id, attempt_id=quiz_snapshot["attempt_id"],
+                question_source=quiz_snapshot["question_source"],
+            )
 
         def update(record):
             result = deepcopy(graded)
@@ -238,6 +287,8 @@ class LearningRepository:
                 raise ProgressConflict
             state = record["state"]
             _validate_submission_context(record, result)
+            if lesson_id:
+                result["lesson_id"] = lesson_id
             result.update(
                 submission_id=submission_id,
                 epoch=record["assessment_epoch"],
@@ -299,7 +350,9 @@ class LearningRepository:
                 **{key: record[key] for key in ("revision", "state", "updated_at", "analysis")},
                 "results": results,
                 "pretest": summary,
-                "profile": build_profile(record["submissions"]),
+                "profile": learning_profile(
+                    record["submissions"], pretest_result(record), record.get("variants")
+                ),
                 "topic_completion": {
                     topic: len(completed.get(topic, [])) == 5
                     and any(

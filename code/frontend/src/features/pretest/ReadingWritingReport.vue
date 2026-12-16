@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import AppIcon from '../../shared/components/AppIcon.vue';
 import { pretestApi, readingLabel, type PretestReport } from '../../shared/api/pretest';
 const props = defineProps<{ report: PretestReport; canAnalyze: boolean }>();
 const feedback = ref(props.report.feedback);
@@ -41,20 +42,20 @@ async function analyze() {
   <div class="reading-writing-report">
     <p class="muted">依据 {{ report.standard }} · {{ report.scope }}</p>
     <div class="pretest-summary">
-      <article>
-        <h2>阅读</h2>
+      <article class="record-box">
+        <h2 class="record-title"><AppIcon name="book" />阅读</h2>
         <strong>{{ readingLabel(report.reading.level) }}</strong>
-        <ul>
-          <li v-for="band in report.reading.bands" :key="band.level">
-            {{ ['一', '二', '三', '四'][band.level - 1] }}级任务 {{ band.correct }} / {{ band.total }}
-          </li>
-        </ul>
+        <div v-for="band in report.reading.bands" :key="band.level" class="band">
+          <span>{{ ['一', '二', '三', '四'][band.level - 1] }}级任务</span>
+          <span class="record-bar"><i :style="{width: 100 * band.correct / band.total + '%'}"></i></span>
+          <strong>{{ band.correct }} / {{ band.total }}</strong>
+        </div>
         <small>每档答对至少 {{ report.reading_min_fraction[0] }} / {{ report.reading_min_fraction[1] }}，且较低各档都达到时，计为达到该档。本结果用于学习诊断。</small>
       </article>
-      <article>
-        <h2>写作</h2>
+      <article class="record-box">
+        <h2 class="record-title"><AppIcon name="poetry" />写作</h2>
         <strong>基础书写 {{ report.writing.basic_correct }} / {{ report.writing.basic_total }}</strong>
-        <ul>
+        <ul class="writing-results">
           <li v-for="task in writingTasks" :key="task.id">
             {{ task.level === 3 ? '句子表达' : '段落表达' }} ·
             {{ task.outcome === 'skipped' ? '已跳过' : feedbackById[task.id]?.checks.length
@@ -64,16 +65,19 @@ async function analyze() {
         </ul>
       </article>
     </div>
-    <h2>接下来怎么练</h2>
-    <ul><li v-for="tip in report.advice" :key="tip">{{ tip }}</li></ul>
+    <section class="record-hint">
+      <h2 class="record-title"><AppIcon name="bulb" />接下来怎么练</h2>
+      <p v-for="tip in report.advice" :key="tip">{{ tip }}</p>
+    </section>
     <div v-if="canAnalyze && !feedback && report.writing.open_submitted" class="pretest-feedback">
       <p>可让 AI 按题目要点复核开放写作。请求时会发送你在这两类题中的开放作答。</p>
       <button class="secondary" :disabled="analyzing" @click="analyze">{{ analyzing ? '正在分析…' : '获取 AI 写作反馈' }}</button>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
-    <h2>逐题作答</h2>
-    <details v-for="(item, index) in report.items" :key="item.id" class="context-help">
-      <summary>第 {{ index + 1 }} 题 · {{ item.skill === 'reading' ? '阅读' : '写作' }} · {{ outcomeLabels[item.outcome] }}</summary>
+    <h2 class="answers-heading">逐题作答</h2>
+    <details v-for="(item, index) in report.items" :key="item.id" class="pretest-row">
+      <summary><b>第 {{ index + 1 }} 题</b><span class="record-copy">{{ item.skill === 'reading' ? '阅读' : '写作' }}</span>
+        <span class="record-tag" :data-tone="item.outcome">{{ outcomeLabels[item.outcome] }}</span><AppIcon name="chevron" /></summary>
       <p class="pretest-material">{{ item.material }}</p>
       <div class="pretest-prompt">
         <p>{{ item.prompt }}</p>
@@ -99,3 +103,20 @@ async function analyze() {
     </details>
   </div>
 </template>
+
+<style scoped>
+.pretest-summary { margin-top:18px; }
+.band,.pretest-row summary { display:flex; align-items:center; gap:12px; }
+.band { margin:14px 0; font-size:14px; }
+.band .record-bar { flex:1; }
+.writing-results { padding:0; list-style:none; }
+.writing-results li { margin:10px 0; padding:12px; background:var(--canvas); border-radius:10px; font-size:14px; }
+.answers-heading { margin:24px 0 12px; }
+.pretest-row { margin-bottom:8px; padding:0 16px; background:white; border-radius:14px; border:1px solid var(--line); }
+.pretest-row summary { padding:12px 0; cursor:pointer; }
+.pretest-row summary::-webkit-details-marker { display:none; }
+.pretest-row .record-tag { margin-left:auto; }
+.pretest-row[open] { padding-bottom:18px; }
+.pretest-row[open] .app-icon { transform:rotate(180deg); }
+.pretest-row .app-icon { width:18px; height:18px; }
+</style>

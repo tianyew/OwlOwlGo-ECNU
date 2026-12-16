@@ -1,0 +1,40 @@
+/* Shared surfaces for review, profiles and report history. */
+.record-box {
+  min-width:0; padding:clamp(16px,2vw,26px); border-radius:20px; background:var(--surface);
+  border:1px solid var(--line); box-shadow:0 3px 8px #253a5610; overflow-wrap:anywhere;
+}
+.record-tag,.record-emblem {
+  display:inline-flex; flex:none; align-items:center; justify-content:center; gap:6px;
+  color:var(--accent-edge); background:var(--accent-soft); font-weight:650;
+}
+.record-tag { padding:5px 10px; border-radius:9px; font-size:13px; }
+.record-emblem { width:40px; height:40px; border-radius:13px; }
+.record-tag .app-icon { width:17px; height:17px; }
+.record-emblem .app-icon { width:22px; height:22px; }
+[data-tone="daily"],[data-tone="correct"] { background:#e4f8ef; color:#087353; }
+[data-tone="poetry"],[data-tone="incorrect"] { background:#fff1d9; color:#934e05; }
+[data-tone="campus"],[data-tone="review"] { background:#f0ebff; color:#6541ba; }
+[data-tone="skipped"] { background:#edf1f6; color:#536076; }
+.record-title { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 16px; font-size:19px; }
+.record-title > .app-icon { color:var(--accent); width:22px; height:22px; }
+.record-title > .text-button { margin-left:auto; min-height:32px; }
+.record-history { margin-top:24px; }
+.record-history ul { list-style:none; padding:0; margin:0; }
+.record-history li + li { border-top:1px solid var(--line); }
+.record-history .record-link {
+  display:flex; align-items:center; gap:14px; width:100%; padding:14px 6px; text-align:left;
+  background:none; border:0; color:var(--ink); font-size:15px; border-radius:12px;
+}
+.record-link:is(:hover,[aria-current]) { background:var(--accent-soft); }
+.record-link .row-copy { flex:1; display:grid; gap:2px; }
+.record-link small { color:var(--muted); font-size:13px; }
+.record-link b,.record-link > .app-icon { color:var(--accent-edge); }
+.record-link > .app-icon { width:17px; height:17px; flex:none; }
+.record-bar { display:block; height:8px; border-radius:8px; overflow:hidden; background:#e9eef5; }
+.record-bar > i { display:block; height:100%; border-radius:inherit; background:#3389e7; }
+.record-bar.green > i { background:#1ba582; }
+.record-copy { color:var(--muted); font-size:14px; line-height:1.7; }
+.record-heading { font-size:clamp(25px,2.4vw,33px); margin:8px 0 20px; line-height:1.35; }
+.record-hint { margin:14px 0 0; border-radius:13px; background:var(--accent-soft); padding:14px 18px; color:#334e6b; font-size:15px; line-height:1.75; }
+.record-hint > .app-icon { width:19px; height:19px; vertical-align:-4px; color:var(--accent); margin-right:6px; }
+.record-box :is(h3,p):last-child { margin-bottom:0; }

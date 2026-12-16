@@ -53,3 +53,11 @@ class LessonContent(LessonModel):
 class GenerateLesson(LessonModel):
     plan_id: str = Field(min_length=1, max_length=80)
     request_id: str = Field(min_length=8, max_length=64)
+    replace_lesson_id: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+class SelectLesson(LessonModel):
+    plan_id: str = Field(min_length=1, max_length=80)
+    version: int = Field(ge=1)
+    lesson_id: str = Field(pattern="^[a-f0-9]{64}$")
+    current_lesson_id: str = Field(pattern="^[a-f0-9]{64}$")

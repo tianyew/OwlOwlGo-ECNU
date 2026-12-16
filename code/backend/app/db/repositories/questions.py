@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
 from app.core.errors import ApiError
 from app.domain.content.bank_rules import (
@@ -19,7 +20,7 @@ from app.domain.content.bank_rules import (
     registered_gap_keys,
     staff_view,
 )
-from app.domain.content.catalog import CONTENT_VERSION, get_quiz
+from app.domain.content.catalog import CONTENT_VERSION, get_quiz, validate_quiz_answers
 from app.domain.content.generation import (
     PROMPT_VERSION,
     fallback_candidates,
@@ -426,12 +427,16 @@ class QuestionRepository:
 
     def start_attempt(self, user_id: str, quiz_id: str, request_id: str, count: int | None) -> dict:
         existing = _public(
-            self._attempts.find_one({"user_id": user_id, "request_id": request_id})
+            self._attempts.find_one(
+                {"user_id": user_id, "request_id": request_id, "lesson_id": None}
+            )
         )
         if existing:
             return self.public_attempt(existing)
         active = _public(
-            self._attempts.find_one({"user_id": user_id, "quiz_id": quiz_id, "status": "active"})
+            self._attempts.find_one(
+                {"user_id": user_id, "quiz_id": quiz_id, "status": "active", "lesson_id": None}
+            )
         )
         if active:
             if count and active.get("blueprint", {}).get("count") != count:
@@ -475,18 +480,45 @@ class QuestionRepository:
         doc = _public(self._attempts.find_one({"_id": attempt_id, "user_id": user_id}))
         if doc is None:
             raise ApiError(404, "未找到该测验实例。", "attempt_not_found")
-        if doc["status"] != "active":
+        if doc["status"] != "active" and not (
+            doc.get("lesson_id") and doc["status"] == "submitted"
+        ):
             raise ApiError(409, "只能给进行中的测验保存草稿。", "not_active")
+        try:
+            choices = {item["question_id"]: item["selected_index"] for item in draft["answers"]}
+            if len(choices) != len(draft["answers"]) or draft["current"] >= len(doc["questions"]):
+                raise ValueError
+            validate_quiz_answers(doc["questions"], choices, complete=False)
+        except (KeyError, ValueError, TypeError):
+            raise ApiError(422, "草稿与当前试卷不匹配。", "invalid_draft") from None
         self._attempts.update_one(
-            {"_id": attempt_id},
+            {"_id": attempt_id, "user_id": user_id, "status": doc["status"]},
             {"$set": {"draft": draft, "updated_at": datetime.now(UTC).isoformat()}},
         )
         return self.get_attempt(attempt_id, user_id)
 
-    def snapshot_for(self, user_id: str, quiz_id: str) -> dict | None:
+    def save_lesson_paper(self, key, user_id, quiz, lesson_id, questions, audit):
+        # Concurrent first loads must return the same persisted paper, including option order.
+        doc = {
+            "_id": key, "id": key, "user_id": user_id, "quiz_id": quiz["id"],
+            "lesson_id": lesson_id, "request_id": key, "status": "active",
+            **{k: quiz[k] for k in ("kind", "topic", "unit_index", "title")},
+            "generation": audit, "questions": questions, "content_version": CONTENT_VERSION,
+            "created_at": datetime.now(UTC).isoformat(), "draft": None, "schema_version": 1,
+        }
+        try:
+            self._attempts.insert_one(doc)
+        except DuplicateKeyError:
+            existing = self.snapshot_for(user_id, quiz["id"], lesson_id)
+            if existing is None:
+                raise
+            return existing
+        return _public(doc)
+
+    def snapshot_for(self, user_id: str, quiz_id: str, lesson_id=None) -> dict | None:
         doc = _public(
             self._attempts.find_one(
-                {"user_id": user_id, "quiz_id": quiz_id},
+                {"user_id": user_id, "quiz_id": quiz_id, "lesson_id": lesson_id},
                 sort=[("created_at", -1)],
             )
         )
@@ -517,23 +549,24 @@ class QuestionRepository:
             "draft": started.get("draft"),
         }
 
-    def mark_submitted(self, user_id: str, quiz_id: str, result: dict) -> None:
-        doc = self.snapshot_for(user_id, quiz_id)
-        if doc is None or doc["status"] == "submitted":
+    def mark_submitted(self, user_id: str, quiz_id: str, result: dict, lesson_id=None) -> None:
+        doc = self.snapshot_for(user_id, quiz_id, lesson_id)
+        if doc is None or (doc["status"] == "submitted" and not lesson_id):
             return
         self._attempts.update_one(
             {"_id": doc["id"]},
             {
                 "$set": {
                     "status": "submitted",
+                    "draft": None,
                     "result": result,
                     "updated_at": datetime.now(UTC).isoformat(),
                 }
             },
         )
 
-    def frozen_quiz(self, user_id: str, quiz_id: str) -> dict | None:
-        doc = self.snapshot_for(user_id, quiz_id)
+    def frozen_quiz(self, user_id: str, quiz_id: str, lesson_id=None) -> dict | None:
+        doc = self.snapshot_for(user_id, quiz_id, lesson_id)
         if doc is None:
             return None
         return {
@@ -546,11 +579,14 @@ class QuestionRepository:
             "status": doc["status"],
             "pause_reason": doc.get("pause_reason"),
             "attempt_id": doc["id"],
+            "lesson_id": doc.get("lesson_id"),
+            "question_source": doc.get("generation", {}).get("source", "published_bank"),
         }
 
     def public_attempt(self, doc: dict) -> dict:
         return {
             "id": doc["id"],
+            "lesson_id": doc.get("lesson_id"),
             "quiz_id": doc["quiz_id"],
             "status": doc["status"],
             "kind": doc["kind"],

@@ -20,6 +20,10 @@ it('uses server quizzes for every unit and post-test in all four directions', as
       (host.querySelector(`input[value="${topic.id}"]`) as HTMLInputElement).click(); await settle();
       await click(host, '生成安排');
       await click(host, '接受计划');
+      if (topic.id !== 'daily') {
+        expect(host.textContent).toContain('确认切换到这份安排');
+        await click(host, '确认切换');
+      }
     }
     for (const [index, unit] of topic.units.entries()) {
       expect(host.textContent).toContain(unit.example);
@@ -31,6 +35,8 @@ it('uses server quizzes for every unit and post-test in all four directions', as
     await click(host, '开始后测'); await answerQuiz(host, topic.posttest_id);
     await click(host, '查看学习报告');
     expect(host.querySelector('.report-score')?.textContent).toContain('100');
+    expect(host.textContent).toContain('本次学习小结');
+    expect(host.textContent).toContain('本次答对 5 / 5 道');
     expect(host.querySelectorAll('.profile-table td')).toHaveLength(42);
     expect(host.textContent).not.toContain('固定示例');
     await click(host, '回到学习规划');

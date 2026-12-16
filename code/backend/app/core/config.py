@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     rag_publication_timeout: float = Field(default=20, ge=1, le=60)
     rag_ingest_user_ids: list[UUID] = Field(default_factory=list)
     rag_embedding_base_url: str = ""
+    rag_ollama_docker_base_url: str = ""
     rag_embedding_api_key: SecretStr = SecretStr("")
     rag_embedding_model: str = "text-embedding-v4"
     rag_embedding_revision: str = "1"
@@ -59,3 +60,14 @@ class Settings(BaseSettings):
     owl_login_ip_limit: int = Field(default=60, ge=1)
     owl_register_ip_limit: int = Field(default=20, ge=1)
     content_usernames: str = "admin"
+
+    @property
+    def rag_embedding_request_url(self) -> str:
+        """Route local Ollama through Docker without changing the stored embedding key."""
+        url = self.rag_embedding_base_url.rstrip("/")
+        if self.rag_ollama_docker_base_url and url in {
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:11434/v1",
+        }:
+            return self.rag_ollama_docker_base_url.rstrip("/")
+        return url

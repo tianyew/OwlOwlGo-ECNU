@@ -55,6 +55,7 @@ services:
     environment:
       OWL_ACCOUNT_BACKEND: mongodb
       RAG_BACKEND: mongodb
+      RAG_OLLAMA_DOCKER_BASE_URL: http://host.docker.internal:11434/v1
       MONGODB_URI: mongodb://owl_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in root .env}@mongodb-vector:27017/${MONGODB_DATABASE:-owlowlgo}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-owlowlgo}
     depends_on:

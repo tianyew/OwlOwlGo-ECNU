@@ -7,7 +7,7 @@ import type { CompanionContext } from './demo';
 import { useCompanion } from './useCompanion';
 import { useCompanionFloating } from './useCompanionFloating';
 
-const props = defineProps<{ context: CompanionContext }>();
+const props = defineProps<{ context: CompanionContext; dock?: HTMLElement }>();
 const open = ref(false);
 const launcher = ref<HTMLButtonElement>();
 const editor = ref<HTMLTextAreaElement>();
@@ -43,9 +43,16 @@ watch(busy, async value => {
 </script>
 
 <template>
+  <Teleport v-if="dock" :to="dock">
+    <button v-if="hidden" ref="restorer" class="companion-inline" type="button" aria-label="显示 AI 伴学" @click="show">显示伴学</button>
+    <button v-else ref="launcher" class="companion-inline" type="button" :aria-expanded="open"
+      :aria-label="open ? '收起 AI 伴学' : '打开 AI 伴学：小鸮'" aria-controls="study-companion-panel" @click="toggle">
+      <span><OwlAvatar /></span>AI 伴学
+    </button>
+  </Teleport>
   <Teleport to="body">
     <div class="study-companion" :class="{ 'companion-dragging': dragging }" :style="widgetStyle">
-      <button v-if="hidden" ref="restorer" type="button" class="companion-restore" aria-label="显示 AI 伴学" @click="show">‹ 伴学</button>
+      <button v-if="hidden && !dock" ref="restorer" type="button" class="companion-restore" aria-label="显示 AI 伴学" @click="show">‹ 伴学</button>
       <template v-else>
       <section v-if="open" id="study-companion-panel" class="companion-panel" :style="panelStyle" role="dialog" aria-modal="false" aria-labelledby="study-companion-title" @keydown.esc.stop.prevent="close">
         <header class="companion-header">
@@ -103,7 +110,7 @@ watch(busy, async value => {
           <div class="companion-footer"><span>练习记录自动保存 · {{ input.length }}/1000</span></div>
         </div>
       </section>
-      <div class="companion-dock">
+      <div v-if="!dock" class="companion-dock">
         <button ref="launcher" type="button" class="companion-launcher" :class="{ 'companion-launcher-open': open }" :aria-label="open ? '收起 AI 伴学' : '打开 AI 伴学：小鸮'" :aria-expanded="open" aria-describedby="companion-move-help" aria-controls="study-companion-panel" title="点击聊天，拖动移动" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd" @keydown="moveKey" @click="launcherClick"><span class="companion-launcher-owl"><OwlAvatar :waving="!open && !dragging" /></span><span class="companion-launcher-label">AI 伴学</span></button>
         <button type="button" class="companion-hide" aria-label="隐藏 AI 伴学" title="隐藏小鸮" @click="hide">×</button>
         <span id="companion-move-help" class="sr-only">可拖动调整位置，也可聚焦后用方向键移动；右上角可隐藏。</span>
@@ -131,6 +138,9 @@ watch(busy, async value => {
 .companion-error { padding: 10px; background: #fff5ed; border-radius: 10px; font-size: 12px; line-height: 1.6; }
 .companion-error button { margin: 3px; }.companion-panel button:disabled { cursor: default; opacity: .55; }
 .study-companion { --companion-blue: #0071e3; position: fixed; z-index: 60; color: #293544; font-family: inherit; }
+.companion-inline { display:flex; align-items:center; gap:5px; padding:2px 10px 2px 5px; min-height:36px; border-radius:12px; border:1px solid var(--accent-line); color:var(--accent-edge); font-weight:650; background:white; font-size:13px; }
+.companion-inline:is(:hover,[aria-expanded=true]) { background:var(--accent-soft); }
+.companion-inline span { width:30px; height:30px; }
 .companion-dock { position: relative; width: fit-content; }
 .companion-launcher { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; width: 80px; height: 90px; padding: 0; border: 0; background: transparent; color: #0057b3; filter: drop-shadow(0 5px 9px #154d8624); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .companion-launcher:active, .companion-dragging .companion-launcher { cursor: grabbing; transform: none; }

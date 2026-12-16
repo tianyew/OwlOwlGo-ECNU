@@ -1,6 +1,7 @@
 """HTTP retries recover failed planning copy; valid AI copy is reused across requests."""
 
 import json
+from unittest.mock import patch
 from uuid import uuid4
 
 from app.integrations.llm.deepseek import AnalysisUnavailable
@@ -74,14 +75,45 @@ def test_old_cached_failure_is_invalidated_and_bad_ids_are_reported(tmp_path, mo
         "explanation.prompt_version": "plan-explain-v1",
     }})
 
+    prompts = []
+
     def invalid(_self, prompt, evidence, **kwargs):
+        prompts.append(prompt)
         value = json.loads(response(evidence))
-        value["unit_reasons"][0]["evidence_ids"] = ["score"]
+        value["unit_reasons"][0]["evidence_ids"] = ["private-invalid-reference"]
         return json.dumps(value)
 
     monkeypatch.setattr("app.services.planning.DeepSeekClient.complete", invalid)
-    rejected = client.post(url, json={"request_id": str(uuid4())}).json()
+    request = {"request_id": str(uuid4())}
+    with patch("app.services.planning.logger.warning") as warning:
+        rejected = client.post(url, json=request).json()
+    assert client.post(url, json=request).json() == rejected
+    assert len(prompts) == 2
+    assert "invalid_evidence" in prompts[1] and "private-invalid-reference" not in prompts[1]
+    logs = [call.args[0] % call.args[1:] for call in warning.call_args_list]
+    for attempt in (1, 2):
+        assert any(f"attempt={attempt} code=invalid_evidence field=unit_reasons.0.evidence_ids"
+                   in line for line in logs)
+    assert "private-invalid-reference" not in str(logs)
+    assert "学会日常用语" not in str(logs)
     assert rejected["source"] == "rule" and rejected["failure_reason"] == "invalid_generation"
     monkeypatch.setattr("app.services.planning.DeepSeekClient.complete",
                         lambda _self, prompt, evidence, **kwargs: response(evidence))
     assert client.post(url, json={"request_id": str(uuid4())}).json()["source"] == "ai"
+
+
+def test_validation_retry_recovers_in_one_request_and_is_cached(tmp_path, monkeypatch):
+    client, _app = setup_client(tmp_path)
+    plan = candidate(client)
+    url = f"/api/v1/learning/plans/{plan['plan_id']}/explanation"
+    prompts = []
+
+    def complete(_self, prompt, evidence, **kwargs):
+        prompts.append(prompt)
+        return "{" if len(prompts) == 1 else response(evidence)
+
+    monkeypatch.setattr("app.services.planning.DeepSeekClient.complete", complete)
+    result = client.post(url, json={"request_id": str(uuid4())}).json()
+    assert result["source"] == "ai" and "failure_reason" not in result
+    assert client.post(url, json={"request_id": str(uuid4())}).json() == result
+    assert len(prompts) == 2 and "json_invalid" in prompts[1]

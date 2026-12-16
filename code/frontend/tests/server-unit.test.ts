@@ -61,3 +61,30 @@ it('lets guests browse without creating an official submission', async () => {
   expect((host.querySelector('.practice-question') as HTMLFieldSetElement).disabled).toBe(true);
   expect(submit).not.toHaveBeenCalled();
 });
+
+it('loads the selected lesson paper, saves its own draft and shows sources after grading', async () => {
+  const lessonId = 'a'.repeat(64);
+  const quiz = { ...quizFixture(quizId), lesson_id: lessonId, attempt_id: 'paper-id',
+    question_source: 'rag_ai' as const };
+  const open = vi.spyOn(learningApi, 'lessonQuiz').mockResolvedValue(quiz);
+  const save = vi.spyOn(learningApi, 'saveLessonDraft').mockResolvedValue({});
+  const graded = response();
+  graded.result.items[0].knowledge_point = '车站';
+  graded.result.items[0].reference = { title: 'HSK', version: 1, chunk_id: 'chunk-1',
+    document_id: 'hsk-task-1', page: '【HSK 1级｜任务｜PDF 第6页】' };
+  const submit = vi.fn().mockResolvedValue(graded);
+  host = document.createElement('div'); document.body.appendChild(host);
+  app = createApp(ServerUnitQuiz, { quizId, lessonId, submit, signedIn: true, disabled: false });
+  app.mount(host); await settle();
+  expect(open).toHaveBeenCalledWith(quizId, lessonId);
+  expect(learningApi.quiz).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('AI 个性化小测');
+  expect(host.textContent).not.toContain('PDF 第6页');
+  chooseBoth(); await settle();
+  expect(save).toHaveBeenLastCalledWith('paper-id', expect.objectContaining({
+    answers: expect.arrayContaining([expect.objectContaining({ question_id: quiz.questions[1].id })]),
+  }));
+  await click(host, '提交答案');
+  expect(submit).toHaveBeenCalledWith(quizId, expect.objectContaining({ lesson_id: lessonId }));
+  expect(host.textContent).toContain('PDF 第6页');
+});

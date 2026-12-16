@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import type { QuizResult } from '../../shared/api/learning';
 import { pretestApi, type HistoryReport } from '../../shared/api/pretest';
+import AppIcon from '../../shared/components/AppIcon.vue';
 import ReadingWritingReport from './ReadingWritingReport.vue';
 
 const props = defineProps<{ currentId?: string; legacy?: QuizResult }>();
@@ -40,7 +41,7 @@ async function load() {
 }
 
 function dateLabel(value: string | null) {
-  return value ? new Date(value).toLocaleString('zh-CN') : '日期未记录';
+  return value ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : '日期未记录';
 }
 onMounted(load);
 </script>
@@ -48,7 +49,7 @@ onMounted(load);
 <template>
   <section class="journey-panel pretest-panel">
     <button class="text-button" @click="emit('back')">← 返回首页</button>
-    <h1>{{ active ? historical ? '历史前测报告' : '本次前测报告' : '前测记录' }}</h1>
+    <h1 class="record-heading">{{ active ? historical ? '历史前测报告' : '本次前测报告' : '前测记录' }}</h1>
     <p v-if="loading" role="status">正在加载前测记录…</p>
     <template v-else-if="active">
       <ReadingWritingReport v-if="active.result" :key="active.result.id" :report="active.result" :can-analyze="!historical" />
@@ -63,14 +64,20 @@ onMounted(load);
       </template>
     </template>
     <p v-if="error" role="alert">{{ error }} <button class="secondary" @click="load">重新加载</button></p>
-    <h2>历次前测</h2>
-    <p v-if="!loading && !entries.length">这里会显示已经提交的前测报告。</p>
-    <ul class="pretest-history">
-      <li v-for="entry in entries" :key="entry.id">
-        <button class="secondary" :disabled="loading" @click="select(entry.id, entry.id !== currentId && entry.id !== legacy?.submission_id)">
-          {{ dateLabel(entry.created_at) }} · {{ entry.scope }}
-        </button>
-      </li>
-    </ul>
+    <section class="record-box record-history">
+      <h2 class="record-title"><AppIcon name="calendar" />历次前测</h2>
+      <p v-if="!loading && !entries.length" class="record-copy">这里会显示已经提交的前测报告。</p>
+      <ul>
+        <li v-for="entry in entries" :key="entry.id">
+          <button class="record-link" :disabled="loading"
+            :aria-current="entry.id === (active?.result?.id ?? active?.legacy?.submission_id) || undefined"
+            @click="select(entry.id, entry.id !== currentId && entry.id !== legacy?.submission_id)">
+            <span class="record-emblem"><AppIcon name="book" /></span>
+            <span class="row-copy"><strong>{{ dateLabel(entry.created_at) }}</strong><small>{{ entry.scope }}</small></span>
+            <AppIcon name="arrow" />
+          </button>
+        </li>
+      </ul>
+    </section>
   </section>
 </template>

@@ -11,6 +11,29 @@ class LessonRepository:
     def __init__(self, database):
         self.collection = database.generated_lessons
 
+    def ready(self, user_id, lesson_id):
+        return self.collection.find_one({
+            "_id": lesson_id, "user_id": user_id, "status": "ready",
+        })
+
+    def original(self, user_id, plan_id, unit_id, diagnosis_id, content_version):
+        return self.collection.find_one(
+            {"user_id": user_id, "status": "ready", "source.plan_id": plan_id,
+             "source.unit_id": unit_id, "source.diagnosis_id": diagnosis_id,
+             "source.content_version": content_version, "source.replaces": {"$exists": False}},
+            sort=[("updated_at", -1)],
+        )
+
+    def inventory(self, user_id, plan_ids, inherited):
+        # Exclude generated prose and the learner's original responses from the index.
+        return self.collection.find(
+            {"user_id": user_id, "status": "ready", "$or": [
+                {"source.plan_id": {"$in": plan_ids}}, {"_id": {"$in": inherited}},
+            ]},
+            {"source.plan_id": 1, "source.unit_id": 1, "source.diagnosis_id": 1,
+             "source.content_version": 1, "source.replaces": 1, "updated_at": 1},
+        ).sort("updated_at", -1)
+
     def get(self, user_id, key):
         now = datetime.now(UTC)
         self.collection.update_one(

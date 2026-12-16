@@ -60,7 +60,9 @@ def main():
                         "status": "ready",
                         "model": settings.rag_embedding_model,
                         "dimensions": len(vectors[0]),
-                        "loopback_proxy_bypassed": local_endpoint(settings.rag_embedding_base_url),
+                        "loopback_proxy_bypassed": local_endpoint(
+                            settings.rag_embedding_request_url
+                        ),
                         "environment_overrides": [
                             name
                             for name in (

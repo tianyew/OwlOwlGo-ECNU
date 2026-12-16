@@ -9,7 +9,11 @@ from app.db.mongo import transaction
 from app.db.repositories.learning import LearningRepository, UnitSubmissionConflict
 from app.integrations.llm.prompts.assessment import PROMPT_VERSION
 
-HISTORY = {"submissions": "learning_submissions", "pretests": "learning_pretests"}
+HISTORY = {
+    "submissions": "learning_submissions",
+    "pretests": "learning_pretests",
+    "variants": "learning_variants",
+}
 
 
 def history_id(user_id, record_id):
@@ -109,6 +113,7 @@ class MongoLearningRepository(LearningRepository):
         answers,
         revision,
         quiz_snapshot=None,
+        lesson_id=None,
     ):
         if not quiz_snapshot:
             return super().submit_quiz(
@@ -118,6 +123,7 @@ class MongoLearningRepository(LearningRepository):
                 version,
                 answers,
                 revision,
+                lesson_id=lesson_id,
             )
 
         def write(session):
@@ -141,8 +147,12 @@ class MongoLearningRepository(LearningRepository):
                 answers,
                 revision,
                 quiz_snapshot,
+                lesson_id=lesson_id,
             )
-            if attempt["status"] == "submitted" and attempt.get("result") != result["result"]:
+            if submission_id in previous["submissions"]:
+                return result
+            if (attempt["status"] == "submitted" and not attempt.get("lesson_id")
+                    and attempt.get("result") != result["result"]):
                 raise UnitSubmissionConflict("这份试卷已经提交。")
             self._persist(user_id, record, previous, session)
             self.db.content_quiz_attempts.update_one(
@@ -150,6 +160,7 @@ class MongoLearningRepository(LearningRepository):
                 {
                     "$set": {
                         "status": "submitted",
+                        "draft": None,
                         "result": result["result"],
                         "updated_at": result["result"]["created_at"],
                     }

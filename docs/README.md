@@ -28,6 +28,7 @@
 | 规划说明 | [AI 说明与重试](software/planning-explanation.md) | 证据引用校验、规则回退原因、缓存与主动重试 |
 | 伴学记忆 | [上下文与记忆 A+B](software/companion-memory.md) | 近期对话、明确偏好、摘录摘要、任务恢复、删除与升级 |
 | 课程生成 | [个性化课程正文](software/generated-lessons.md) | 前测驱动的单元正文生成、校验、保存、展示与失败重试 |
+| 迭代规划 | [课程保存与个性化学习闭环](mgmt/learning-loop-plan.md) | 规划草案，涵盖版本恢复、二次确认、能力画像和教学反馈试点 |
 | 测试结果 | [AI 助手自测](testing/ai-assistant-results.md) | 真实模型流程、MongoDB 验证、回归结果与当前边界 |
 | 测试用例（全功能） | [OwlOwlGo 测试用例](testing/owlowlgo-test-cases.md) | A–E 组 + RAG；`tests/unit`、`tests/integration` |
 | 软件设计 | [API 边界](software/api-contract.md) | 前测、方向、计划生成/修订与学习接口及一致性约束 |

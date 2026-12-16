@@ -7,10 +7,17 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.core.errors import ApiError
-from app.db.repositories.learning import ProgressConflict, current_pretest, latest_results
+from app.db.repositories.learning import (
+    ProgressConflict,
+    current_pretest,
+    latest_results,
+    pretest_result,
+)
 from app.domain.content.catalog import CATALOG
+from app.domain.learner.study_focus import focus_for
 from app.domain.planning.explanation import (
     PROMPT_VERSION,
+    InvalidExplanation,
     explanation_prompt,
     parse_model_explanation,
     rule_explanation,
@@ -19,6 +26,7 @@ from app.domain.planning.scheduler import ScheduleError, build_schedule
 from app.domain.planning.unit_policy import POLICY_VERSION, approved_units
 from app.integrations.llm.deepseek import AnalysisUnavailable, DeepSeekClient
 from app.schemas.plans import AcceptRequest, ExplanationRequest, ProposalRequest
+from app.services.course_library import compatible, library, reusable_lessons
 
 TOPICS = {topic["id"]: topic["title"] for topic in CATALOG["topics"]}
 logger = logging.getLogger(__name__)
@@ -29,11 +37,14 @@ def current_diagnosis(record: dict) -> dict | None:
     result = attempt.get("result") if attempt else None
     if result:
         reading = result.get("reading") or {}
+        writing = result.get("writing") or {}
         return {
             "diagnosis_id": attempt["id"],
             "submission_id": attempt["id"],
             "score": None,
             "reading_level": reading.get("level"),
+            "basic_correct": writing.get("basic_correct"),
+            "basic_total": writing.get("basic_total"),
             "epoch": record.get("assessment_epoch", 0),
             "scope": result.get("scope")
             or "中文读写前测；年级到 HSK 的对应只是候选估计，不代表正式等级",
@@ -73,6 +84,11 @@ def public_plan(plan: dict) -> dict:
             "diff",
             "created_at",
             "accepted_at",
+            "edition",
+            "last_unit_id",
+            "self_reported_level",
+            "inherited_lessons",
+            "study_focus",
             "policy_label",
         )
         if key in plan
@@ -115,6 +131,7 @@ def propose(app, user_id: str, body: ProposalRequest) -> dict:
     diff = _diff(current, packed, body.topic_id, preferences.daily_minutes)
     created = datetime.now(UTC).isoformat()
     candidate = {
+        "study_focus": focus_for(record["submissions"], pretest_result(record), body.topic_id),
         "topic_id": body.topic_id,
         "goal": preferences.goal,
         "self_reported_level": preferences.self_reported_level,
@@ -136,8 +153,36 @@ def propose(app, user_id: str, body: ProposalRequest) -> dict:
         "policy_label": "rule-pack-v1",
         "request_id": body.request_id,
     }
+    reuse = reusable_lessons(app, user_id, candidate, diagnosis)
+    candidate.update(inherited_lessons=reuse, lesson_ids=reuse)
     saved = app.state.plans.save_candidate(user_id, body.request_id, fingerprint, candidate)
     return public_plan(saved)
+
+
+def _generate_explanation(plan, diagnosis, settings):
+    client = DeepSeekClient(settings)
+    prompt = explanation_prompt(plan, diagnosis)
+    evidence = {
+        "goal": plan["goal"],
+        "daily_minutes": plan["daily_minutes"],
+        "diagnosis": diagnosis,
+        "units": [unit for unit in plan["units"] if not unit.get("already_completed")],
+        "diff": plan.get("diff") or [],
+    }
+    for attempt in (1, 2):
+        raw = client.complete(prompt, evidence, max_tokens=1500)
+        try:
+            parsed = parse_model_explanation(raw, plan, diagnosis)
+        except InvalidExplanation as exc:
+            logger.warning(
+                "plan_explanation_validation_failed attempt=%d code=%s field=%s",
+                attempt, exc.code, exc.field,
+            )
+            if attempt == 2:
+                raise
+            prompt += exc.correction()
+        else:
+            return {**parsed, "model": settings.deepseek_model}
 
 
 def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings) -> dict:
@@ -160,29 +205,13 @@ def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings)
                  or plan.get("explanation_request_id") == body.request_id)):
         return {**stored, "plan_id": plan_id, "input_fingerprint": fingerprint}
 
-    fallback = rule_explanation(plan, diagnosis)
     try:
-        raw = DeepSeekClient(settings).complete(
-            explanation_prompt(plan, diagnosis),
-            {
-                "goal": plan["goal"],
-                "daily_minutes": plan["daily_minutes"],
-                "diagnosis": diagnosis,
-                "units": plan["units"],
-                "diff": plan.get("diff") or [],
-            },
-            max_tokens=1500,
-        )
-        parsed = parse_model_explanation(raw, plan, diagnosis)
-        parsed["model"] = settings.deepseek_model
-        parsed["generated_at"] = datetime.now(UTC).isoformat()
-        explanation = parsed
-    except (AnalysisUnavailable, ValueError, json.JSONDecodeError, TypeError, KeyError) as exc:
+        explanation = _generate_explanation(plan, diagnosis, settings)
+    except (AnalysisUnavailable, InvalidExplanation) as exc:
         reason = exc.reason if isinstance(exc, AnalysisUnavailable) else "invalid_generation"
-        fallback["failure_reason"] = reason
-        fallback["generated_at"] = datetime.now(UTC).isoformat()
-        explanation = fallback
+        explanation = {**rule_explanation(plan, diagnosis), "failure_reason": reason}
         logger.warning("plan_explanation_fallback reason=%s", reason)
+    explanation["generated_at"] = datetime.now(UTC).isoformat()
     app.state.plans.save_explanation(plan_id, explanation, body.request_id, fingerprint)
     return {
         **explanation,
@@ -192,7 +221,7 @@ def explain(app, user_id: str, plan_id: str, body: ExplanationRequest, settings)
     }
 
 
-def accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
+def accept(app, user_id: str, plan_id: str, body: AcceptRequest, *, restore=False) -> dict:
     from types import SimpleNamespace
 
     from app.db.mongo import transaction
@@ -202,7 +231,7 @@ def accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
 
     learning = app.state.learning
     if not isinstance(learning, MongoLearningRepository):
-        return _accept(app, user_id, plan_id, body)
+        return _accept(app, user_id, plan_id, body, restore)
 
     def commit(session):
         context = SimpleNamespace(
@@ -210,38 +239,49 @@ def accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
                 learning=MongoLearningRepository(learning.db, session),
                 plans=PlanRepository(learning.db, session),
                 preferences=PreferenceRepository(learning.db, session),
+                content_db=learning.db,
             )
         )
-        return _accept(context, user_id, plan_id, body)
+        return _accept(context, user_id, plan_id, body, restore)
 
     return transaction(learning.db, commit)
 
 
-def _accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
+def _accept(app, user_id: str, plan_id: str, body: AcceptRequest, restore=False) -> dict:
     plan = app.state.plans.get(user_id, plan_id)
     if plan is None:
         raise ApiError(404, "未找到该学习安排。", "plan_not_found")
     replay = app.state.plans.accepted_request(user_id, body.request_id)
+    if replay and (restore or replay["plan_id"] != plan_id):
+        raise ApiError(409, "请重新确认要切换的课程。", "request_conflict")
+    if restore and plan.get("restore_request_id") == body.request_id:
+        replay = plan
     if replay:
+        if replay["status"] != "accepted":
+            raise ApiError(409, "当前计划已变化，请刷新课程库。", "plan_base_stale")
         progress = app.state.learning.public_progress(user_id)
         return {"plan": public_plan(replay), "progress": progress}
 
-    if plan["status"] != "candidate":
+    if restore and (plan["status"] != "history" or not plan.get("version")):
+        raise ApiError(409, "只能恢复曾经使用过的计划。", "not_history")
+    if not restore and plan["status"] != "candidate":
         raise ApiError(409, "只能接受尚未生效的候选安排。", "not_candidate")
     current = app.state.plans.current(user_id)
     current_version = current["version"] if current else 0
-    if body.base_plan_version != current_version:
+    if current and not body.confirm_switch:
+        raise ApiError(409, "切换前请确认保留当前课程并启用新安排。", "confirmation_required")
+    if body.base_plan_version != current_version or (
+        not restore and plan["source_versions"]["base_plan_version"] != current_version
+    ):
         raise ApiError(409, "当前计划已变化，请重新生成安排。", "plan_base_stale")
     preferences = app.state.preferences.get(user_id)
     record = app.state.learning.get(user_id)
     diagnosis = current_diagnosis(record)
     sources = plan["source_versions"]
-    if (
-        preferences.version != sources["preferences_version"]
-        or diagnosis is None
-        or diagnosis["diagnosis_id"] != sources["diagnosis_id"]
-        or diagnosis["epoch"] != sources["epoch"]
-    ):
+    available = {u.unit_id: u for u in approved_units(plan["topic_id"], app.state.content_db)}
+    if (not compatible(plan, diagnosis, available)
+            or diagnosis["epoch"] != sources["epoch"]
+            or (not restore and preferences.version != sources["preferences_version"])):
         raise ApiError(409, "生成该安排时的诊断或设置已过时，请重新生成。", "sources_stale")
     try:
         progress = app.state.learning.save(
@@ -258,12 +298,18 @@ def _accept(app, user_id: str, plan_id: str, body: AcceptRequest) -> dict:
         raise ApiError(
             409, "学习进度已更新，请重新加载后再接受安排。", "progress_conflict"
         ) from exc
-    accepted = app.state.plans.accept(user_id, plan_id, body.request_id, current_version + 1)
-    accepted["accepted_at"] = datetime.now(UTC).isoformat()
+    accepted = app.state.plans.accept(
+        user_id, plan_id, body.request_id, current_version + 1, restore=restore
+    )
     return {
         "plan": public_plan(accepted),
         "progress": app.state.learning.without_unit_history(progress),
     }
+
+
+def course_library(app, user_id):
+    record = app.state.learning.get(user_id)
+    return library(app, user_id, current_diagnosis(record), record["submissions"].values())
 
 
 def ensure_legacy(app, user_id: str) -> dict | None:
@@ -343,6 +389,7 @@ def _proposal_fingerprint(body, preferences, diagnosis, record) -> str:
         "daily_minutes": preferences.daily_minutes,
         "goal": preferences.goal,
         "completed": sorted(completed_unit_ids(record, body.topic_id)),
+        "study_focus": focus_for(record["submissions"], pretest_result(record), body.topic_id),
         "base_plan_version": body.base_plan_version,
         "policy_version": POLICY_VERSION,
     }

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from app.api.dependencies import User, same_origin
 from app.core.config import Settings
 from app.core.errors import ApiError
-from app.schemas.plans import AcceptRequest, ExplanationRequest, ProposalRequest
+from app.schemas.plans import AcceptRequest, ExplanationRequest, PlanPosition, ProposalRequest
 from app.schemas.preferences import PreferencesUpdate
 from app.services import planning as service
 
@@ -25,6 +25,23 @@ def put_preferences(body: PreferencesUpdate, request: Request, user: User):
 @router.get("/plans/current")
 def current_plan(request: Request, user: User):
     return service.ensure_legacy(request.app, user.id)
+
+
+@router.get("/plans/library")
+def library(request: Request, user: User):
+    return service.course_library(request.app, user.id)
+
+
+@router.put("/plans/{plan_id}/position", dependencies=[Depends(same_origin)])
+def position(plan_id: str, body: PlanPosition, request: Request, user: User):
+    if not request.app.state.plans.set_position(user.id, plan_id, body.version, body.unit_id):
+        raise ApiError(409, "当前计划已变化，请重新打开课程。", "plan_base_stale")
+    return {"unit_id": body.unit_id}
+
+
+@router.post("/plans/{plan_id}/restore", dependencies=[Depends(same_origin)])
+def restore(plan_id: str, body: AcceptRequest, request: Request, user: User):
+    return service.accept(request.app, user.id, plan_id, body, restore=True)
 
 
 @router.get("/plans/{plan_id}")

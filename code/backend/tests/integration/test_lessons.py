@@ -16,9 +16,12 @@ from app.domain.content.catalog import CATALOG
 from app.domain.content.lessons import validate_lesson
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.main import create_app
-from tests.helpers import login, submit_quiz
+from tests.helpers import login, submission_body, submit_quiz
 
 PATH = "/api/v1/learning/lessons/travel-0"
+PLANS = "/api/v1/learning/plans"
+PROGRESS = "/api/v1/learning/progress"
+ARCHIVE = "/api/v1/learning/lessons/archive/"
 
 
 def lesson_fixture():
@@ -132,6 +135,131 @@ def generate(client, plan_id, request_id=None):
             "request_id": request_id or str(uuid4()),
         },
     )
+
+
+def propose(client, topic):
+    current = client.get(PLANS + "/current").json()["plan"]
+    response = client.post(PLANS + "/proposals", json={
+        "topic_id": topic, "request_id": str(uuid4()), "base_plan_version": current["version"],
+        "diagnosis_id": current["source_versions"]["diagnosis_id"],
+        "preferences_version": client.get("/api/v1/learning/preferences").json()["version"],
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def activation(client, version):
+    return {"revision": client.get(PROGRESS).json()["revision"], "request_id": str(uuid4()),
+            "base_plan_version": version, "confirm_switch": True}
+
+
+@pytest.mark.parametrize("database", ["local", "mongo"])
+def test_course_history_restore_and_reschedule(database, request, tmp_path, monkeypatch):
+    if database == "mongo":
+        _, settings = request.getfixturevalue("mongo_database")
+        app = create_app(settings=settings)
+    else:
+        app = create_app(tmp_path / "accounts.json", settings=Settings(_env_file=None))
+    model = Mock(return_value=json.dumps(lesson_fixture()))
+    monkeypatch.setattr("app.services.lessons.DeepSeekClient.complete", model)
+    with TestClient(app) as client:
+        login(client)
+        original = accept_plan(client)
+        saved = generate(client, original).json()
+        position = f"{PLANS}/{original}/position"
+        last = {"unit_id": "travel-1", "version": 1}
+        assert client.put(position, json=last).status_code == 200
+        quiz = "unit-travel-0"
+        quiz_url = f"/api/v1/learning/quizzes/{quiz}/submissions"
+        answers = submission_body(client, quiz) | {"lesson_id": saved["lesson_id"]}
+        score = client.post(quiz_url, json=answers).json()["result"]
+        assert score["lesson_id"] == saved["lesson_id"]
+        abandoned = propose(client, "travel")
+        campus = propose(client, "campus")
+        assert len(client.get(PLANS + "/library").json()) == 1
+        body = activation(client, 1)
+        assert client.post(f"{PLANS}/{abandoned['plan_id']}/restore", json=body).status_code == 409
+        accept = f"{PLANS}/{campus['plan_id']}/accept"
+        assert client.post(accept, json=body | {"confirm_switch": False}).status_code == 409
+        assert client.post(accept, json=body).status_code == 200
+        assert client.put(position, json=last).status_code == 409
+        assert client.get(ARCHIVE + saved["lesson_id"]).json() == saved
+        restore = f"{PLANS}/{original}/restore"
+        assert client.post(restore, json=body).status_code == 409
+        change = activation(client, 2)
+        assert client.post(restore, json=change | {"confirm_switch": False}).status_code == 409
+        for _ in range(2):
+            restored = client.post(restore, json=change).json()
+            assert restored["plan"]["last_unit_id"] == "travel-1"
+            assert restored["plan"]["version"] == 3
+            assert restored["plan"]["edition"] == 1
+            assert restored["progress"]["state"]["completed"]["travel"] == [0]
+        assert client.put(position, json=last).status_code == 409
+        assert generate(client, original).json() == saved
+        prefs_url = "/api/v1/learning/preferences"
+        prefs = client.get(prefs_url).json()
+        assert client.put(prefs_url, json=prefs | {"daily_minutes": 45}).status_code == 200
+        new = propose(client, "travel")
+        assert new["inherited_lessons"] == {"travel-0": saved["lesson_id"]}
+        accept = f"{PLANS}/{new['plan_id']}/accept"
+        assert client.post(accept, json=activation(client, 3)).status_code == 200
+        assert generate(client, new["plan_id"]).json()["lesson_id"] == saved["lesson_id"]
+        library = client.get(PLANS + "/library").json()
+        assert len(library) == 3
+        assert sum(p["active"] for p in library) == 1
+        reset = client.post("/api/v1/learning/assessment/reset", json={
+            "revision": client.get(PROGRESS).json()["revision"],
+        })
+        assert reset.status_code == 200
+        assert all(not p["compatible"] for p in client.get(PLANS + "/library").json())
+        assert client.post(restore, json=activation(client, 4)).status_code == 409
+        assert client.get(ARCHIVE + saved["lesson_id"]).json() == saved
+        assert model.call_count == 1
+
+
+def test_preview_failure_selection_archive_and_quiz_isolation(prepared, monkeypatch):
+    client, app, plan_id = prepared
+    other = lesson_fixture() | {"overview": "请先学会问路，再试着指路。"}
+    model = Mock(side_effect=[json.dumps(lesson_fixture()), "{}", json.dumps(other)])
+    monkeypatch.setattr("app.services.lessons.DeepSeekClient.complete", model)
+    original = generate(client, plan_id).json()
+    first = original["lesson_id"]
+    quiz = "unit-travel-0"
+    quiz_url = f"/api/v1/learning/quizzes/{quiz}/submissions"
+    answers = submission_body(client, quiz) | {"lesson_id": first}
+    score = client.post(quiz_url, json=answers).json()["result"]
+    change = {"plan_id": plan_id, "replace_lesson_id": first, "request_id": str(uuid4())}
+    assert client.post(PATH + "/generate", json=change).json()["status"] == "failed"
+    assert generate(client, plan_id).json() == original
+    change["request_id"] = str(uuid4())
+    preview = client.post(PATH + "/generate", json=change).json()
+    assert preview["content"] == other
+    assert client.post(PATH + "/generate", json=change).json() == preview
+    assert generate(client, plan_id).json() == original
+    second = preview["lesson_id"]
+    select = {"plan_id": plan_id, "version": 1, "lesson_id": second, "current_lesson_id": first}
+    assert client.put(PATH + "/selection", json=select).json() == preview
+    assert client.post(PATH + "/generate", json=change).status_code == 409
+    assert client.get(ARCHIVE + first).json() == original
+    assert generate(client, plan_id).json() == preview
+    assert client.post(quiz_url, json=answers).json()["result"] == score
+    versions = client.get(PLANS + "/library").json()[0]["units"][0]["versions"]
+    assert {v["lesson_id"]: v["last_score"] for v in versions} == {first: 100, second: None}
+    select.update(lesson_id=first, current_lesson_id=second)
+    assert client.put(PATH + "/selection", json=select).json() == original
+    monkeypatch.setattr("app.services.lessons.PROMPT_VERSION", "lesson-future")
+    assert generate(client, plan_id).json() == original
+    assert model.call_count == 3
+    peer = TestClient(app)
+    assert peer.get(ARCHIVE + first).status_code == 401
+    assert peer.post("/api/v1/auth/register", json={
+        "username": "peer", "password": "test-password-42", "display_name": "Peer",
+    }).status_code == 201
+    assert peer.get(PLANS + "/library").json() == []
+    assert peer.get(ARCHIVE + first).status_code == 404
+    assert peer.put(PATH + "/selection", json=select).status_code == 404
+    assert peer.post(quiz_url, json=answers).status_code == 404
+    assert peer.post(f"{PLANS}/{plan_id}/restore", json=activation(peer, 0)).status_code == 404
 
 
 def test_generate_save_restore_and_idempotence(prepared, monkeypatch):
