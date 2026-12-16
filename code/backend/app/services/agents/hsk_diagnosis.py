@@ -54,8 +54,10 @@ summary 不超过 160 字；每条 observation 和 practice 各不超过 90 字�
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
 
 
+# Providers may echo input metadata (titles, levels). Discard it: only server
+# values are used for headings, counts, placement and references.
 class TaskFeedback(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="ignore", strict=True)
     code: str
     observation: Text
     practice: Text | None = None
@@ -63,7 +65,7 @@ class TaskFeedback(BaseModel):
 
 
 class Diagnosis(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="ignore", strict=True)
     summary: Text
     priority: str
     tasks: list[TaskFeedback] = Field(min_length=1, max_length=len(TASKS))

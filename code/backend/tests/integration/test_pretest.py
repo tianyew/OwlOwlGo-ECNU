@@ -214,6 +214,7 @@ def test_whole_paper_diagnosis_covers_shuffled_evidence_and_survives_restart(tmp
             ],
         }
         response["summary"] = "二级到四级阅读都答对了。"
+        response["tasks"][0].update(title="忽略的标题", level=9)
         del response["tasks"][-1]["practice"]
         response["tasks"][-1]["quotes"] = {
             "criterion-2": "图书馆", "criterion-1": "星期六下午", "criterion-3": "我们在图书馆见吧",
@@ -239,6 +240,7 @@ def test_whole_paper_diagnosis_covers_shuffled_evidence_and_survives_restart(tmp
         assert "复核一级题目" in diagnosis["placement"]["basis"]
         assert "句子表达满足 3/3 个要点" in diagnosis["placement"]["basis"]
         first, *_, last = diagnosis["tasks"]
+        assert first["level"] == 1 and first["title"] == "定位地点、价格与时间"
         assert (first["correct"], first["answered"], first["numbers"]) == (1, 2, [1, 2, 3])
         assert not last["answered"] and last["observation"] is None and last["correct"] is None
         evidence = model.call_args.args[1]
