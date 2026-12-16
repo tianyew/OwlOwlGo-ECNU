@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
       <label v-if="current + 1 === attempt.questions.length" class="diagnosis-choice">
         <input v-model="requestDiagnosis" type="checkbox" :disabled="processing">
         <span>提交后自动生成 HSK 读写诊断
-          <small>将本卷题目、作答和判分结果发给 DeepSeek。取消勾选仍可查看成绩。</small>
+          <small>将本卷题目、作答和判分结果发送至 AI 服务进行分析。取消勾选仍可查看成绩。</small>
         </span>
       </label>
       <div class="question-actions">

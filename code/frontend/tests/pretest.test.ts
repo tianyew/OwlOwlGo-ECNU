@@ -71,6 +71,7 @@ it('runs the signed-in read/write pretest, resumes a draft and keeps the report 
     .mockRejectedValueOnce(new Error('成绩已保存，稍后再试'))
     .mockResolvedValue({
       summary: '已读懂课表中的地点。', priority: 'W3',
+      placement: { headline: '读写综合约为 HSK 一级', basis: '先练习定位地点。', writing_focus: '交代地点' },
       tasks: [{ code: 'W3', title: '用完整句子约定时间和地点', skill: 'writing', level: 3,
         answered: 1, correct: null, numbers: [2], observation: '已写出时间。',
         practice: '写一条包含见面地点的短信。' }],
@@ -113,13 +114,18 @@ it('runs the signed-in read/write pretest, resumes a draft and keeps the report 
   answer.value = '我们明天见吧。';
   answer.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
-  expect(host.textContent).toContain('DeepSeek');
+  expect(host.textContent).toContain('发送至 AI 服务');
+  expect(host.textContent).not.toContain('DeepSeek');
   expect(diagnose).not.toHaveBeenCalled();
   await click(host, '提交前测');
   expect(diagnose).toHaveBeenCalledWith(report.id);
   expect(host.textContent).toContain('成绩已保存，稍后再试');
   await click(host, '重试综合诊断');
   expect(host.textContent).toContain('已读懂课表中的地点。');
+  expect(host.querySelector('.estimate')?.textContent).toBe('读写综合约为 HSK 一级');
+  expect(host.textContent).toContain('下一步优先加强');
+  expect(host.textContent).toContain('交代地点');
+  expect(host.textContent).not.toMatch(/deepseek/i);
   expect(host.textContent).toContain('写作 · HSK 3 级');
   expect(host.textContent).toContain('第 2 题 · 开放作答');
   expect(host.textContent).toContain('写一条包含见面地点的短信。');

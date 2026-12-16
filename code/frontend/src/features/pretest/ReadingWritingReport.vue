@@ -5,6 +5,7 @@ import HskDiagnosisPanel from './HskDiagnosisPanel.vue';
 import { pretestApi, readingLabel, type PretestReport } from '../../shared/api/pretest';
 const props = defineProps<{ report: PretestReport; canAnalyze: boolean; autoDiagnose?: boolean }>();
 const feedback = ref(props.report.feedback);
+const diagnosis = ref(props.report.diagnosis);
 const analyzing = ref(false);
 const error = ref('');
 const feedbackById = computed(() => Object.fromEntries(
@@ -30,7 +31,9 @@ async function analyze() {
   analyzing.value = true;
   error.value = '';
   try {
-    feedback.value = (await pretestApi.feedback(props.report.id)).feedback;
+    const updated = await pretestApi.feedback(props.report.id);
+    feedback.value = updated.feedback;
+    if (updated.diagnosis) diagnosis.value = updated.diagnosis;
   } catch (reason) {
     error.value = (reason as Error).message;
   } finally {
@@ -42,6 +45,8 @@ async function analyze() {
 <template>
   <div class="reading-writing-report">
     <p class="muted">依据 {{ report.standard }} · {{ report.scope }}</p>
+    <HskDiagnosisPanel :key="report.id" v-model:diagnosis="diagnosis" :report="report"
+      :can-analyze="canAnalyze" :automatic="autoDiagnose" />
     <div class="pretest-summary">
       <article class="record-box">
         <h2 class="record-title"><AppIcon name="book" />阅读</h2>
@@ -66,9 +71,7 @@ async function analyze() {
         </ul>
       </article>
     </div>
-    <HskDiagnosisPanel :key="report.id" :report="report" :can-analyze="canAnalyze"
-      :automatic="autoDiagnose" />
-    <section class="record-hint">
+    <section v-if="!diagnosis" class="record-hint">
       <h2 class="record-title"><AppIcon name="bulb" />接下来怎么练</h2>
       <p v-for="tip in report.advice" :key="tip">{{ tip }}</p>
     </section>

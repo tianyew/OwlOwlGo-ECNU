@@ -6,6 +6,8 @@ from copy import deepcopy
 from pathlib import Path
 from random import SystemRandom
 
+from app.domain.learner.hsk_placement import public_diagnosis
+
 BLUEPRINT = json.loads(
     (Path(__file__).resolve().parents[1] / "content/pretest_items.json").read_text("utf-8")
 )
@@ -39,7 +41,10 @@ def with_english_prompt(question):
 def public_report(report):
     if report is None:
         return None
-    return {**report, "items": [with_english_prompt(item) for item in report["items"]]}
+    result = {**report, "items": [with_english_prompt(item) for item in report["items"]]}
+    if report.get("diagnosis"):
+        result["diagnosis"] = public_diagnosis(report)
+    return result
 
 
 def public_attempt(attempt):

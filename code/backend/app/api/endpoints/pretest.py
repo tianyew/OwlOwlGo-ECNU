@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.dependencies import User, same_origin
 from app.db.repositories.learning import ProgressConflict, UnitSubmissionConflict, current_pretest
+from app.domain.learner.hsk_placement import public_diagnosis
 from app.domain.learner.pretest import BLUEPRINT, public_attempt, public_report
 from app.integrations.llm.deepseek import AnalysisUnavailable
 from app.schemas.pretest import PretestDraft, PretestRevision
@@ -98,7 +99,7 @@ def diagnose(attempt_id: str, request: Request, user: User):
     repo = request.app.state.learning
     report, token = update(repo.claim_diagnosis, user.id, attempt_id)
     if token is None:
-        return report["diagnosis"]
+        return public_diagnosis(report)
     try:
         diagnosis = hsk_diagnosis.analyze(request.app.state.writing_feedback.client, report)
     except (AnalysisUnavailable, ValueError) as exc:
@@ -107,4 +108,4 @@ def diagnose(attempt_id: str, request: Request, user: User):
             raise HTTPException(422, str(exc)) from None
         raise HTTPException(503, "AI 综合诊断暂不可用，前测成绩已保存。") from None
     saved = update(repo.finish_diagnosis, user.id, attempt_id, token, diagnosis)
-    return saved["diagnosis"]
+    return public_diagnosis(saved)

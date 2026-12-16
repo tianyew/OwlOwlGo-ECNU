@@ -3,6 +3,7 @@ import { request, type QuizResult, type SavedProgress } from './learning';
 export type PretestAnswer = number | string | null;
 
 export interface HskDiagnosis {
+  placement?: { headline: string; basis: string; writing_focus: string | null };
   summary: string;
   priority: string;
   tasks: {

@@ -9,7 +9,7 @@ const pages = computed(() => [...new Set(props.lesson.retrieval?.sources.map(s =
 
 <template>
   <div v-if="content" class="lesson-body">
-      <p class="muted">AI 生成课程 · {{ lesson.model }} · {{ lesson.generated_at ? new Date(lesson.generated_at).toLocaleString() : '' }} · 已保存</p>
+      <p class="muted">AI 生成课程 · {{ lesson.generated_at ? new Date(lesson.generated_at).toLocaleString() : '' }} · 已保存</p>
       <p>{{ content.overview }}</p>
       <details v-if="pages.length" class="lesson-references">
         <summary><AppIcon name="book" /> 备课参考 · HSK {{ lesson.retrieval?.difficulty }} 级大纲</summary>
