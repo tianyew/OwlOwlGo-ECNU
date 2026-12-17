@@ -1,14 +1,14 @@
-# Application services
+# 应用服务
 
-当前 `agents/dispatcher.py` 按事件选择已注册的前测分析 Agent；`agents/assessment.py` 调用模型适配器，校验结构化输出及逐题证据引用。
-普通学习读写与分析编排仍由 API 路由连接仓储和 Agent，尚未形成完整的学习用例服务层。
+API 路由将当前账号和应用依赖传给服务，纯规则见[领域模块](../domain/)，持久化见[仓储](../db/repositories/README.md)。
 
-后续根据实际用例建立，以下文件尚未实现：
+| 用例 | 主要入口 |
+| --- | --- |
+| 测评分析 | [事件分派](agents/dispatcher.py)、[拼音分析](agents/assessment.py)、[开放写作](agents/pretest.py) |
+| 学习计划 | [候选、说明、接受与恢复](planning.py)、[课程历史](course_library.py) |
+| 单元生成 | [正文与版本](lessons.py)、[HSK 材料](hsk_materials.py)、[正文小测](lesson_quiz.py) |
+| 错题练习 | [变式题与独立判分](review_variants.py) |
+| 小鸮 | [练习会话](companion.py)、[上下文](companion_context.py)、[记忆与后台任务](companion_memory.py)、[教学资料](companion_retrieval.py) |
+| 知识库 | [入库检索](retrieval.py)、[运维命令](knowledge_cli.py) |
 
-- `assessment_service.py`：测评流程；
-- `learning_session_service.py`：学习会话与下一题；
-- `attempt_service.py`：作答、状态更新和反馈事务；
-- `intervention_service.py`：主动求助与策略编排；
-- `report_service.py`：学习报告；
-- `content_service.py`：题库与 AI 候选内容审核。
-
+模型客户端和向量适配位于 [integrations](../integrations/)。测试时区分外部模型替身、临时存储与真实数据库，见[验证说明](../../../../docs/testing/verification.md)。

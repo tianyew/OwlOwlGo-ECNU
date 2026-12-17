@@ -3,81 +3,25 @@
 [![CI](https://github.com/tianyew/OwlOwlGo-ECNU/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyew/OwlOwlGo-ECNU/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-OwlOwlGo 是面向成年汉语学习者的 AI 游戏化汉语学习 H5 应用，目标是根据作答表现调整任务难度，并在合适时机提供渐进提示与讲解。项目采用 Vue 3 + TypeScript 前端和 Python + FastAPI 后端。
+OwlOwlGo 是面向成年汉语学习者的 Vue 3 + TypeScript 学习网页，后端使用 Python + FastAPI。学习者完成 16 题读写前测后，可从旅游出行、日常生活、校园交流和古诗入门中选择方向，按每天可用时间安排五个单元，完成小测与后测，再从学习画像进入错题复习。旧版 8 题拼音前测仍兼容。
 
-**当前状态：已实现服务端判分的学习原型。** 支持账号与会话、16 题中文读写前测（兼容旧版 8 题拼音前测）、4 个方向共 20 个单元、方向后测、规则学习安排及七维 × 六层证据画像。接受计划后，首次进入单元可根据前测和学习目标生成课程正文，校验后保存并展示，详见[个性化课程正文](docs/software/generated-lessons.md)。正式小测独立由题库和服务端判分提供。默认业务存储已统一为 MongoDB，RAG 支持 MongoDB Vector Search，迁移和运行见[迁移说明](docs/software/mongodb-migration-runbook.md)。AI 伴学已开放 4 个方向全部 20 个单元，支持近期对话、记忆管理、RAG 检索与来源展示（见[伴学说明](docs/software/ai-assistant.md)）；RAG 尚未接入课程规划和正文生成，LangGraph 尚未实现。账号运行见[账号说明](docs/software/accounts.md)。
+**[课程交付清单](docs/delivery.md) · [当前功能与缺口](docs/requirements/implementation-status.md) · [交互原型](docs/software/prototype/README.md) · [本次验证](docs/testing/verification.md)**
+
+正式判分由服务端完成。规则排课可独立运行。[课程正文和单元小测](docs/software/generated-lessons.md)可参考 HSK 检索资料，[小鸮伴学](docs/software/ai-assistant.md)提供课程答疑、引用和记忆管理。正式存储使用 MongoDB，检索默认关闭，启用后默认使用 MongoDB Vector Search。
 
 ## 快速开始
 
-### 环境要求
-
-- Node.js 22+、npm 10+；
-- Python 3.12+。
-
-账号使用 FastAPI + MongoDB（副本集），RAG目前仍使用PostgreSQL/pgvector。MongoDB驱动、连接配置、Compose和CI已接入；账号不依赖LLM。课程与题目浏览需要后端，游客可预览，登录后可提交测验。
-
-### 1. 获取代码
+已有 Docker Compose 时，按[部署说明](docs/software/deployment.md)准备两份环境文件，设置独立的数据库密码，在仓库根目录启动。
 
 ```bash
-git clone https://github.com/tianyew/OwlOwlGo-ECNU.git
-cd OwlOwlGo-ECNU
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --build
+docker compose --env-file .env -f infrastructure/compose.yaml ps -a
+curl -fsS http://127.0.0.1:8080/api/v1/learning/curriculum
 ```
 
-### 2. 启动后端
+初始化服务成功退出、网关就绪后，访问 <http://127.0.0.1:8080>。从“我的学习”开始前测。没有模型密钥时，可验证基础课程和服务端判分。
 
-在仓库根目录打开终端：
-
-```bash
-cd code/backend
-python -m venv .venv
-```
-
-激活虚拟环境（按操作系统选择）：
-
-```powershell
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-```
-
-```bash
-# macOS / Linux
-source .venv/bin/activate
-```
-
-先按[账号运行说明](docs/software/accounts.md)准备MongoDB副本集和 `.env`，然后安装依赖、执行MongoDB初始化并启动：
-
-```bash
-python -m pip install -e ".[dev]"
-python -m app.db.mongo_manage init
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-### 3. 启动前端
-
-在仓库根目录另开一个终端：
-
-```bash
-cd code/frontend
-npm install
-npm run dev
-```
-
-Windows PowerShell 若无法执行 `npm.ps1`，使用 `npm.cmd install` 和 `npm.cmd run dev`。
-
-## 使用与调用示例
-
-- 前端入口：<http://localhost:5173>，前测、诊断、兴趣方向与预设学习规划 Demo；
-- API 文档：<http://localhost:8000/docs>，包含注册、登录、当前用户与退出接口。
-
-后端启动后，可读取已有的 OpenAPI 描述：
-
-```bash
-curl http://localhost:8000/openapi.json
-```
-
-Windows PowerShell 可使用 `Invoke-RestMethod http://localhost:8000/openapi.json`。当前响应包含账号、课程、全部测验的取题和提交、学习进度、画像与前测分析接口。
-
-前测、全部单元和后测已接入后端判分与进度保存，运行和验收步骤见[完整学习链路](docs/software/server-unit-demo.md)。
+本机开发请看[开发与配置指南](docs/development.md)，前端默认 5173，后端 8000。运行[自动化测试](tests/README.md)或按[用户任务](tests/owlowlgoagent_demo_user_test/README.md)检查完整流程。已有数据的环境升级前先读[迁移与恢复手册](docs/software/mongodb-migration-runbook.md)。
 
 ## 仓库结构
 
@@ -86,16 +30,24 @@ OwlOwlGo-ECNU/
 ├─ docs/                     # 正式文档与课程交付物
 │  ├─ requirements/          # 问题定义、功能与非功能需求
 │  ├─ algorithm/             # 算法说明、技术调研与选型依据
-│  ├─ software/              # 软件架构设计
+│  ├─ software/              # 原型、架构、接口、评审与部署
+│  │  ├─ prototype/          # 原型流程与截图入口
+│  │  └─ deployment.md       # 部署与运行验收
+│  ├─ testing/               # 测试矩阵与执行记录
 │  ├─ mgmt/                  # 项目计划、沟通与风险管理
 │  ├─ retrospection/         # 迭代复盘与经验总结
 │  ├─ adr/                   # 架构决策记录
 │  └─ development.md         # 配置、部署与开发命令
 ├─ code/                     # 源码与各模块依赖
 │  ├─ backend/               # API、业务编排、数据访问与后端测试
-│  │  └─ app/domain/         # 学习者、任务、干预和游戏化领域规则
-│  └─ frontend/              # H5 客户端与前端测试
-├─ tests/                    # 跨系统测试、API 契约与 AI 评测
+│  │  └─ app/domain/         # 内容、前测、排课、干预与画像规则
+│  ├─ frontend/              # H5 客户端与前端测试
+│  └─ core_engine/           # 核心规则索引，实际实现保留在后端
+├─ tests/                    # 回归用例与用户测试
+│  ├─ unit/                  # 规则与输入边界
+│  ├─ integration/           # API 场景
+│  ├─ e2e/                   # Chromium 主流程
+│  └─ owlowlgoagent_demo_user_test/  # 真人试用任务与记录表
 ├─ figures/                  # 图表及可编辑源文件
 ├─ infrastructure/           # Docker、Nginx 与部署配置
 ├─ scripts/                  # 开发辅助脚本
@@ -106,7 +58,7 @@ OwlOwlGo-ECNU/
 └─ README.md                 # 项目入口
 ```
 
-源码按前后端独立维护；模块测试分别放在 `code/backend/tests/` 和 `code/frontend/tests/`，跨系统测试放在根目录 `tests/`。核心策略规划放在 `code/backend/app/domain/`，各层职责见[后端说明](code/backend/README.md)和[前端说明](code/frontend/README.md)。
+源码按前后端独立维护；模块测试分别放在 `code/backend/tests/` 和 `code/frontend/tests/`，跨系统测试放在根目录 `tests/`。核心策略见[引擎索引](code/core_engine/README.md)，各层职责见[后端说明](code/backend/README.md)和[前端说明](code/frontend/README.md)。
 
 ## 文档与协作
 
@@ -123,16 +75,17 @@ OwlOwlGo-ECNU/
 
 本项目为[智能软件工程实践课程](https://github.com/bettermorn/IntelligentSWEPractice)作品。正式需求与设计随代码保存在 `docs/`；会议纪要、FAQ 和讨论资料使用 GitHub Wiki；任务与缺陷使用 Issues/Projects 管理。
 
-## License
-
-[MIT License](LICENSE)
-
 ## 汉语产品与架构设计
 
 - [产品定义与目标用户](docs/requirements/problem_definition.md)
 - [页面设计与功能优先级](docs/software/product-design.md)
 - [系统架构与模块职责](docs/software/architecture.md)
-- [数据模型草案](docs/software/data-model.md)
-- [API 边界草案](docs/software/api-contract.md)
+- [数据模型与集合](docs/software/data-model.md)
+- [API 调用契约](docs/software/api-contract.md)
 
 RAG 入库、检索与团队调用见[基础模块指南](docs/software/rag.md)。
+
+
+## License
+
+[MIT License](LICENSE)

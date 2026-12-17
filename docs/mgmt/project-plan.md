@@ -1,5 +1,15 @@
 # OwlOwlGo 项目计划进度表
 
+## 2026-12-17 交付检查
+
+| 工作项 | 已有结果 | 仍需确认 |
+| --- | --- | --- |
+| 课程和学习反馈 | [闭环计划](learning-loop-plan.md)与[实际实现](../requirements/implementation-status.md)对应，读写、安排、正文与复习已可串联 | 目标学习者能否理解分档与错题反馈 |
+| 集成与交付 | [目录差异](../delivery.md)和[自动化结果](../testing/verification.md)已整理 | 专用库、向量索引和模型实测，人工签收 |
+| 迭代复盘 | [改进项与证据](../retrospection/2026-12-17-learning-loop.md) | 按[分工](README.md)回填复测和用户观察 |
+
+## 学期原始计划
+
 > 2026-11-16执行入口：[实际功能状态](../requirements/implementation-status.md)、[实名五人页面分工](iteration-01-plan.md)、[本轮验收清单](../testing/iteration-01-acceptance.md)。以下早期周次与进度记录保留，不代表当前实际完成度；本轮按页面分工v3的三个工作周安排为建议，不据自然日期推算课程周次。
 
 > 版本：v1.1  

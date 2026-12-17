@@ -1,5 +1,7 @@
 # 本轮 SonarQube for IDE 证据
 
+> Git 忽略 `*.log`。本目录提及的 5 份历史日志未随仓库分发，以下记录其原用途。可核对[扫描索引](sonar-results.json)、[检查命令](commands.json)和[文件快照清单](manifest.json)。测试数量沿用原报告，无法从仓库复查完整日志。
+
 对应 [代码质量报告](../../code_quality.md) 和 [代码评审记录](../../code_review.md)，执行日期为 2026-12-03。
 
 - `before-findings.png`：直接截取 VS Code Problems，展示 9 条来源为 SonarQube 的告警。

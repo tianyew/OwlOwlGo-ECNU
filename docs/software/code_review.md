@@ -1,5 +1,7 @@
 # 代码评审记录
 
+> 本报告保留 2026-12-03 的历史结论。原始日志未纳入 Git，现有材料见[证据说明](evidence/sonarqube-ide/README.md)。本轮只整理文档与运行回归，结果见[2026-12-17 验证](../testing/verification.md)。
+
 [返回文档索引](../README.md) · [代码质量检查与重构报告](code_quality.md)
 
 ## 1. 评审信息与结论
@@ -24,7 +26,7 @@
 | 架构与模块边界 | 导入规则留在 domain，反馈规则留在 service，迁移与提交判断留在 repository；应用工厂按资源类型拆分，没有新增跨层依赖 | 本轮源码补丁 |
 | 安全 | 反馈检查保留严格整数等级、角色内容泄露检查与第 4 级授权边界；会话所有权、公开题目字段过滤仍由现有测试覆盖 | `test_sonar_refactoring.py`、`test_companion.py` |
 | 异常与边界 | 覆盖非数组图片 JSON、非字符串元素、非法迁移游标、超长反馈与全角答案提示；保留既有错误顺序。模型响应资源边界仍见 CR-02 | 新增参数化测试、CR-01/02 |
-| 关键逻辑测试 | 187 项离线测试通过；14 项真实数据库测试跳过，不能等同通过 | [最终 pytest 日志](evidence/sonarqube-ide/tests-after.log) |
+| 关键逻辑测试 | 187 项离线测试通过；14 项真实数据库测试跳过，不能等同通过 | [最终回归摘要](evidence/sonarqube-ide/README.md) |
 | 不必要复杂度 | 6 条 S3776 关闭，另 3 条可维护性告警关闭；91 个后端源码文件的 C901 超阈值项由 2 降至 0 | [质量报告](code_quality.md)与扫描日志 |
 | 性能与可维护性 | 迁移使用提前返回；反馈规范化文本复用；事务锁、重放顺序、资源关闭和网络调用位置保持不变。未做性能基准，不宣称提速 | 源码走查、生命周期/学习/助手回归 |
 
@@ -51,7 +53,7 @@
 
 **触发与原因：** 有导入权限的用户上传图片题，其他字段有效，`image_paths_json` 为 `1`、`null` 或 `[[]]`。`json.loads` 成功后原代码直接遍历并判断集合成员；整数/空值不可遍历，嵌套列表不可哈希，抛出 `TypeError`，接口返回 500。
 
-**复现证据：** 修改生产代码前新增接口测试，三个输入均失败，见 [tests-new-before.log](evidence/sonarqube-ide/tests-new-before.log)。这是实际业务缺陷，不是 SonarQube 自动报出的 Bug。
+**复现证据：** 修改生产代码前新增接口测试，三个输入均失败，见 [新增测试复现摘要](evidence/sonarqube-ide/README.md)。这是实际业务缺陷，不是 SonarQube 自动报出的 Bug。
 
 **整改：** 先验证结果为数组，再逐项验证非空字符串，最后检查素材包成员。非法类型转为 `RowIssue`；不使用捕获所有异常的方法隐藏程序错误。
 
@@ -73,7 +75,7 @@
 
 | 检查项 | 结果 | 说明 |
 | --- | --- | --- |
-| 本轮 SonarQube 告警 | 9 → 0 | 选定 6 个文件；[原始复扫日志](evidence/sonarqube-ide/sonar-after.log) |
+| 本轮 SonarQube 告警 | 9 → 0 | 选定 6 个文件；[扫描索引 after](evidence/sonarqube-ide/sonar-results.json) |
 | 常规 Ruff | 通过 | 对 `app`、`tests` 执行，[日志](evidence/sonarqube-ide/lint-after.txt) |
 | 圈复杂度 | 通过阈值 10 | 后端 91 个源码文件，无 C901 告警，最大值 10 |
 | 后端离线回归 | 187 passed，14 skipped | 相较重构前新增 22 个用例；失败复现和最终结果均保留 |

@@ -1,5 +1,7 @@
 # Learner
 
+[pretest.py](pretest.py) 按[读写蓝图](../content/pretest_items.json)生成并评定 16 题前测。[points.py](points.py) 关联题源与考点，[study_focus.py](study_focus.py) 根据正式证据给出学习重点。下列八题资料用于旧版兼容。
+
 `assessment_items.json` 保存八题文字辨识前测。
 `evidence.py` 使用内容目录中的前测生成逐题证据和缓存指纹；提示词版本由调用方传入，不依赖 LLM 适配器。
 `profile.py` 按正式提交重建七个语言维度 × 六类认知目标的证据矩阵。

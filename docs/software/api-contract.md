@@ -1,8 +1,33 @@
-﻿# API 边界草案
+# API 调用与接口边界
 
-> 2026-12-01实施顺序：钱俊负责前测，郑仲佑负责后测与画像，黄云舒负责学习内容生成，周子涵接通AI助手。当前全部功能先不接上下文记忆；文中长期记忆、MemoryPort、Mem0及历史摘要注入均为后续方案，仅由管佳欣在登录注册和RAG迁移完成后建设并统一接入。当前可使用本次请求/课程/作答及显式业务快照，业务数据照常持久化；记忆不作为模块开工或验收依赖。最终汇总由管佳欣负责，详见[分工计划](../mgmt/iteration-01-plan.md)。
+2026-12-17 对照 [FastAPI 路由](../../code/backend/app/api/router.py)与生成的 OpenAPI。基址为 `/api/v1`。下表列出常用调用，完整请求结构见[本机 API 文档](http://127.0.0.1:8000/docs)。浏览器经同源代理使用 `owl_session` Cookie，身份由[服务端依赖](../../code/backend/app/api/dependencies.py)解析。例子中的花括号替换为对应返回值。
 
-> 全部为待实现接口。当前 FastAPI 仅有框架默认文档，不返回虚构课程、分数或学习记录。
+## 当前调用顺序
+
+| 模块 | 方法与相对路径 | 调用约束 |
+| --- | --- | --- |
+| [账号](../../code/backend/app/api/endpoints/auth.py) | `POST /auth/register`、`POST /auth/login`、`GET /auth/me`、`POST /auth/logout` | 注册 201 并创建会话，退出 204，过频 429 |
+| [课程与进度](../../code/backend/app/api/endpoints/learning.py) | `GET /learning/curriculum`、`GET /learning/progress`、`PUT /learning/progress` | 目录公开，个人进度需要登录。保存携带 `state` 和 `revision`，不可写入正式得分 |
+| [读写前测](pretest.md) | `POST /learning/pretest/current`、`PUT /learning/pretest/attempts/{attempt_id}/draft`、`POST /learning/pretest/attempts/{attempt_id}/submit`、`GET /learning/pretest/history` | 试卷有自己的 revision。先保存再提交。旧拼音 `assessment` 另走测验接口 |
+| [学习安排](../../code/backend/app/api/endpoints/planning.py) | `PUT /learning/preferences`、`POST /learning/plans/proposals`、`POST /learning/plans/{plan_id}/accept` | 偏好有独立版本。候选须显式接受，[说明重试](planning-explanation.md)不更改课表 |
+| [课程库](generated-lessons.md) | `GET /learning/plans/library`、`POST /learning/plans/{plan_id}/restore`、`GET /learning/lessons/{unit_id}`、`POST /learning/lessons/{unit_id}/generate` | 读取正文传 `plan_id` 查询参数，GET 不调用生成，生成中可返回 202 |
+| [测验](../../code/backend/app/schemas/unit_quiz.py) | `GET /learning/quizzes/{quiz_id}`、`POST /learning/quizzes/{quiz_id}/lesson`、`POST /learning/quizzes/{quiz_id}/submissions` | 正文专属取卷传 `lesson_id`。提交包含 UUID 格式 `submission_id`、`content_version`、`revision` 与 `answers`，专属卷还需正文 ID |
+| 报告与复习 | `GET /learning/posttest-history`、`GET /learning/profile`、`GET /learning/review-queue`、`POST /learning/review-variants`、`POST /learning/review-variants/{variant_id}/answer` | 变式从正式提交 ID 和原题源 ID 定位，选择下标从 0 开始 |
+| [伴学](ai-assistant.md) | `POST /learning/practice-sessions`、`POST /learning/practice-sessions/{session_id}/events`、`GET /learning/assistant-memory`、`DELETE /learning/assistant-memory` | 独立练习受正式测验状态约束，清除记忆不清除成绩 |
+| [内容管理](../../code/backend/app/api/endpoints/content.py) | `GET /content/access`、`POST /content/imports`、`POST /content/imports/{batch_id}/confirm`、`POST /content/questions/{question_id}/review`、`POST /content/questions/{question_id}/publish` | 题库管理按授权账号控制，导入确认、审核、发布分别执行 |
+| [检索](rag-api.md) | `POST /knowledge/search`、`POST /knowledge/documents` | 需登录，入库额外校验用户 ID 白名单。检索未启用返回 503 |
+
+## 计划版本和失败处理
+
+例如保存 `{"version":0,"goal":"学会旅游问路","self_reported_level":"beginner","daily_minutes":30}` 后，取返回版本作为 `preferences_version`。按[请求模型](../../code/backend/app/schemas/plans.py)提交 `request_id`、`topic_id`、`diagnosis_id`、`preferences_version`、`base_plan_version`。接受或恢复使用该操作自己的请求 ID、当前进度 revision 与基准计划版本，切换已有计划时确认 `confirm_switch`。
+
+同一业务重试沿用原标识和内容。收到 409 时重读当前版本并让用户确认，避免旧窗口覆盖新进度。401 检查登录，403 检查来源与权限，422 检查输入，503 检查依赖。错误正文通常含 `detail`，部分接口另有 `code`。正文生成还需看返回的 `status` 与 `failure_code`。TestClient 调用示例见[计划场景](../../tests/integration/test_scenario_full_journey.py)。
+
+---
+
+## 历史接口设计（2026-11 至 12 月初）
+
+以下为产品提案，保留异步计划和研究导出等设想，不作为运行时路由清单。
 
 > 2026-11-02：新增正式业务的方向、测评提交和计划生成/修订契约，对应 FR-2、FR-12、FR-13。
 
@@ -32,7 +57,7 @@
 
 接口需处理未认证、无权限、未知资源、内容版本冲突、校验失败、限流与外部服务失败。服务端不得在返回未作答任务时泄露标准答案。语音评分、书写识别与商业化接口在专项方案验证后另行定义。
 
-## 前测到计划的接口衔接
+### 前测到计划的接口衔接
 
 1. 创建测评，提交各题答案，再调用完成接口。服务端校验完成条件并返回 `assessment_id、diagnosis_version、dimension_results、evidence_status`；规则版本和题目版本可追溯。
 2. 获取方向目录，通过学习档案接口保存选择和时间安排。前端提供 `expected_version`，冲突返回 409 和最新版本；服务端校验方向存在且启用。
@@ -44,7 +69,7 @@
 
 运行状态为 `QUEUED/BUILDING_CONTEXT/SELECTING_CONTENT/GENERATING/VALIDATING/SUCCEEDED/FALLBACK/FAILED/CANCELLED`；规则流程可跳过生成阶段。`FALLBACK` 必须附 `fallback_reason`，说明使用了规则路径。计划版本状态与运行状态分别管理。
 
-## 一致性与失败行为
+### 一致性与失败行为
 
 - 前测未完成、无有效诊断或方向不可用时，拒绝规划请求并返回可理解的原因（422）。
 - 幂等键按用户和操作范围保存，请求体一致时返回同一结果/运行；同键不同请求体返回 409。
