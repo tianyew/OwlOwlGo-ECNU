@@ -1,5 +1,7 @@
 # OwlOwlGo 单元测试与集成测试用例（全功能）
 
+> 保留原有 TC / IT 编号。当前版本增加的读写前测、课程恢复、变式练习、记忆与真实向量测试见[回归矩阵](README.md)。运行环境和结果见[执行记录](verification.md)。
+
 > 版本 v1.0 ｜ 参考：[HealthAssistant 测试用例](https://github.com/bettermorn/AIAgent/blob/main/code/IndustryAgent/HealthAssistant/HealthAssistant-%E6%B5%8B%E8%AF%95%E7%94%A8%E4%BE%8B.md)  
 > 被测系统：OwlOwlGo 学习旅程（账号 A、前测 B、规划/题库 C、学习/伴学 D、画像 E、RAG、Mongo 账号）
 
@@ -31,7 +33,7 @@
 | F-D01 | 进度与目录 | TC-D01~02 | IT-D01、`journey.test.ts` |
 | F-D02 | 伴学 | TC-D03 | `companion.test.ts`、`test_companion.py` |
 | F-E01 | 学习者画像 | TC-E01 | `test_learner_profile.py` |
-| F-R01 | RAG（可选） | TC-R01 | `test_rag.py`（需 Postgres） |
+| F-R01 | RAG（可选） | TC-R01 | `test_mongo_rag.py`（Vector Search）、`test_rag.py`（兼容 pgvector） |
 
 ---
 
@@ -52,7 +54,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | TC-B01 | 评估测验提交 | 已登录 | POST `quizzes/assessment/submissions` | 正确答案 | 200；进度含 assessment | 高 |
 | TC-B02 | 前测需登录 | 无 | GET `/learning/pretest/current` | — | 401 | 高 |
-| TC-B03 | 蓝图题量 | 无 | 读 `BLUEPRINT` | — | 含选择题与写作/开放题（≥8） | 中 |
+| TC-B03 | 蓝图题量 | 无 | 读 `BLUEPRINT` | — | 含 12 道阅读、2 道基础书写和 2 道开放题 | 中 |
 
 ### 1.3 C 组：偏好、计划、题库
 

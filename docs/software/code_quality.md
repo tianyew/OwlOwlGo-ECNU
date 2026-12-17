@@ -1,5 +1,7 @@
 # 代码质量检查与重构报告
 
+> 本报告保留 2026-12-03 的历史结论。原始日志未纳入 Git，现有材料见[证据说明](evidence/sonarqube-ide/README.md)。本轮只整理文档与运行回归，结果见[2026-12-17 验证](../testing/verification.md)。
+
 [返回文档索引](../README.md) · [代码评审记录](code_review.md)
 
 ## 1. 检查目标与结论
@@ -48,19 +50,19 @@ SonarQube 文件范围与结果如下，路径均相对于 `code/backend/`：
 
 ### 3.2 重构后：分析结果与复核证据
 
-[重构后原始 SonarQube 分析日志](evidence/sonarqube-ide/sonar-after.log)记录了文件路径、规则执行完成信息以及 `Analysis detected 0 issues and 0 Security Hotspots`。这些是插件实际输出，不是人工生成的扫描页面。
+[SonarQube 扫描索引](evidence/sonarqube-ide/sonar-results.json)记录各批次的文件和问题数，可按分析时间复核。
 
-重构后界面截图待桌面连接恢复后补齐；当前已保留实际复扫日志，不能用重构前截图冒充整改后的界面。
+仓库缺少重构后的界面截图和原始复扫日志，复核时可对照扫描索引与前后代码快照。
 
 | 证据 | 重构前 | 重构后 |
 | --- | --- | --- |
-| SonarQube 分析日志 | [原始日志摘录](evidence/sonarqube-ide/sonar-before.log) | [原始日志摘录](evidence/sonarqube-ide/sonar-after.log) |
+| SonarQube 分析索引 | [扫描索引 before](evidence/sonarqube-ide/sonar-results.json) | [扫描索引 after](evidence/sonarqube-ide/sonar-results.json) |
 | SonarQube 问题明细 | [界面文字记录](evidence/sonarqube-ide/before-findings.txt) | [按文件汇总](evidence/sonarqube-ide/sonar-results.json) |
 | Ruff 常规规则 | [JSON](evidence/sonarqube-ide/ruff-before.json) | [JSON](evidence/sonarqube-ide/ruff-after.json) |
 | 圈复杂度超阈值项 | [JSON](evidence/sonarqube-ide/complexity-before.json) | [JSON](evidence/sonarqube-ide/complexity-after.json) |
 | 全部函数圈复杂度 | [JSON](evidence/sonarqube-ide/complexity-all-before.json) | [JSON](evidence/sonarqube-ide/complexity-all-after.json) |
 | 重复度 | [Pylint 输出](evidence/sonarqube-ide/duplication-before.txt) | [Pylint 输出](evidence/sonarqube-ide/duplication-after.txt) |
-| 后端测试 | [既有回归](evidence/sonarqube-ide/tests-before.log)、[新增用例先行复现](evidence/sonarqube-ide/tests-new-before.log) | [最终回归](evidence/sonarqube-ide/tests-after.log) |
+| 后端测试 | [既有回归摘要](evidence/sonarqube-ide/README.md)、[新增测试复现摘要](evidence/sonarqube-ide/README.md) | [最终回归摘要](evidence/sonarqube-ide/README.md) |
 
 ## 4. 重构前后指标
 

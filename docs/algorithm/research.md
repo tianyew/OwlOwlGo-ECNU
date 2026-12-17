@@ -1,5 +1,17 @@
 # RockStartIT AI Tutor 论文调研与课堂汇报摘要
 
+## 在 OwlOwlGo 中如何取舍
+
+下面保留论文调研原文。结合 2026-12-17 的实现，参考重点是教学材料范围、模型职责与评价方式。具体参数与复杂度见[算法说明](README.md)。
+
+| 项目决策 | 依据与代价 | 可验证的行为 |
+| --- | --- | --- |
+| 先按规则排课，再让模型解释 | 时间、先修和审核条件可直接检查。代价是未按每次作答动态重排 | [调度器](../../code/backend/app/domain/planning/scheduler.py)在无模型时仍给出日程，说明失败沿用[规则依据](../software/planning-explanation.md) |
+| 课程检索限定 HSK 任务与语法 | 便于追踪来源，资料少时命中也会减少。开放聊天另有适用范围 | [材料选择](../../code/backend/app/services/hsk_materials.py)按难度检索，[个性化试卷](../software/generated-lessons.md)在资料不足时回退 |
+| 保留首次、最近与变式三类反馈 | 同题重做能反映修正，不能当作新增覆盖 | [题源统计](../../code/backend/app/domain/learner/profile.py)与[变式用例](../../code/backend/tests/integration/test_personalization.py)可核对，长期迁移效果仍需独立实验 |
+
+## 原论文调研（2026-10-29）
+
 > 整理日期：2026-10-29。整理范围：课堂汇报采用的 21 页《RockStartIT_OwlOwlGo_补充会议介绍版》涉及的内容。正文以 [arXiv v1 原文](https://arxiv.org/pdf/2512.11882v1)为依据，正式会议出处另据会议官网和出版记录补充。OwlOwlGo 的两点启示属于小组提出的应用建议，不能当作原论文已经实现或验证的结果。
 >
 > 本文是论文调研记录，不代表项目已经采纳或实现其中的技术。项目方案和约束分别见[系统架构与技术方案](../software/architecture.md)、[功能规格](../requirements/functional_spec.md)和[非功能需求](../requirements/nonfunctional_spec.md)。

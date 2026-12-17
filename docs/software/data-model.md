@@ -1,6 +1,24 @@
-# 数据模型草案
+# 持久化数据模型与设计沿革
 
-> 2026-12-01：目标采用MongoDB；账号集合已实现，其他业务集合仍按各模块迁移进度推进。业务ID沿用UUID字符串；数据库时间用UTC BSON Date，API用ISO 8601 UTC，展示按用户时区转换。账号实现与运行步骤见[账号说明](accounts.md)。
+## 当前 MongoDB 集合
+
+下表按 [应用装配](../../code/backend/app/main.py)、[账号约束](../../code/backend/app/db/mongo.py)、[业务 schema](../../code/backend/app/db/schema.py)和[伴学 schema](../../code/backend/app/db/companion_schema.py)核对。运行 `mongo_manage init` 建立集合与索引，应用启动检查版本。向量索引另见[部署指南](deployment.md)。
+
+| 业务边界 | 主要集合 | 读取和更新约束 |
+| --- | --- | --- |
+| 身份 | `users`、`sessions`、`auth_attempts` | 用户名唯一，凭证存摘要，限流与会话有到期条件 |
+| 测评与学习 | `learning_progress`、`learning_pretests`、`learning_submissions`、`learning_variants` | 当前状态与历史分开，历史记录按用户和记录 ID 唯一。画像重放正式作答，变式独立 |
+| 课程 | `learning_preferences`、`study_plans`、`generated_lessons` | 偏好、计划版本和正文选择分别校验。课程库可读历史正文，预览不改变已选版本 |
+| 内容 | `content_units`、`content_import_batches`、`content_review_drafts`、`content_questions`、`content_generations`、`content_quiz_attempts` | 导入、审核和冻结试卷分离，个人试卷与共享发布互不替代 |
+| 伴学 | `companion_sessions`、`companion_events`、`companion_requests`、`companion_preferences` | 用户与会话限定练习事件，请求支持重放 |
+| 记忆 | `companion_memory_settings`、`companion_summaries`、`companion_memory_jobs` | 偏好、摘要和后台任务分开，清除后拒绝失效任务写回 |
+| 知识库 | `rag_documents`、`rag_chunks` | 按文档版本与活动 generation 校验，检索限制到兼容 embedding_key 的公开教学资料 |
+
+课程目录和内置题仍来自[课程 JSON](../../code/backend/app/domain/content/curriculum.json)和[读写蓝图](../../code/backend/app/domain/content/pretest_items.json)。不要从集合名称推断所有内容都经数据库导入。真实存储验证条件见[测试说明](../../tests/README.md)。
+
+## 历史概念模型与目标约束
+
+下文是早期逻辑设计。实体名和待实现清单仅用于追溯设想，查询与迁移使用上表和当前源码。
 
 > 2026-11-02：对齐正式系统的前测、方向选择与学习规划；新增实体为设计，不代表已创建集合或索引。需求见 FR-2、FR-12 和 FR-13。
 
@@ -62,7 +80,7 @@ erDiagram
 正式MongoDB集合、索引和validator按纵向功能逐步实现；下图表示概念关联，不要求每个实体独立成集合，也不表示数据库提供外键约束。录音若后续引入，单独制定授权、保存期限和删除规则；当前架构不默认采集或保存音频。
 
 
-## MongoDB公共存储契约
+### MongoDB 公共存储契约（原方案）
 
 本页为设计参考，不要求按人员拆分集合。当前职责见[本轮分工](../mgmt/iteration-01-plan.md)，集合与接口可按实际查询需要调整；上下文记忆由管佳欣后续建设，当前模块不接入。
 
@@ -74,7 +92,7 @@ erDiagram
 - schema_version表示文档结构，revision表示并发更新版本，content_version表示内容版本，assessment_epoch表示重测轮次；不得混用。
 - 原有内容、判分和来源快照保留；补充字段允许缺省，改字段类型或含义必须有兼容及升级策略。校验由Pydantic与关键字段validator共同承担。
 
-## 最小索引清单（待实现）
+### 早期索引建议（以当前 schema 为准）
 
 | 集合 | 索引/约束 | 用途 |
 | --- | --- | --- |

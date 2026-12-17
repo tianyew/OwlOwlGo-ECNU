@@ -1,24 +1,29 @@
-# Cross-system tests
+# 测试入口
 
-该目录保存跨前后端测试资产：
+[回归矩阵](../docs/testing/README.md) · [最近执行记录](../docs/testing/verification.md) · [真人试用](owlowlgoagent_demo_user_test/README.md)
 
-- `e2e/`：完整用户流程；
-- `contract/`：前后端 API 契约；
-- `fixtures/`：去标识化、可公开的测试数据；
-- `ai-evaluation/`：AI 内容正确性、难度、格式和提示泄露评测集。
+| 层次 | 入口 | 覆盖范围 |
+| --- | --- | --- |
+| 规则与 API 场景 | [unit](unit/README.md) · [integration](integration/README.md) | 根目录等价类、边界、模块衔接 |
+| 模块回归 | [后端](../code/backend/tests/) · [前端](../code/frontend/tests/) | 领域规则、仓储、接口、Vue 组件与交互 |
+| 浏览器 | [e2e](e2e/README.md) | Chromium、Vite、FastAPI，临时数据与模拟模型 |
+| 人工验收 | [用户任务](owlowlgoagent_demo_user_test/README.md) | 独立完成率、卡点和口头反馈 |
+| 补充材料 | [契约](contract/README.md) · [评测](ai-evaluation/README.md) · [样例](fixtures/README.md) | 目前是约定，未形成三个独立自动化套件 |
 
-前后端内部单元与集成测试分别放在 `code/backend/tests/` 和 `code/frontend/tests/`，按课程建议就近维护。
+## 本机回归
 
-**C 组课程交付（本周）**
+先按[开发指南](../docs/development.md)安装前后端依赖。下列命令从仓库根目录运行，Python 使用后端虚拟环境。运行根目录测试前选用隔离的开发副本，不带真实密钥、业务连接和本地数据。`tests/pytest.ini` 默认只收集根目录 unit 和 integration。
 
-| 资产 | 路径 |
-| --- | --- |
-| **全功能**测试用例文档 | [owlowlgo-test-cases.md](../docs/testing/owlowlgo-test-cases.md) |
-| C 组细则 | [c-group-content-test-cases.md](../docs/testing/c-group-content-test-cases.md) |
-| 单元测试（等价类/边界值/核心逻辑） | `tests/unit/` |
-| 场景法集成测试 | `tests/integration/` |
+```bash
+source code/backend/.venv/bin/activate
+python scripts/run_offline_backend_tests.py -q -rs
+python -m pytest -c tests/pytest.ini tests/unit tests/integration -q
+(cd code/backend && python -m ruff check app tests)
+(cd code/frontend && npm test && npm run build)
+```
 
-在仓库根目录执行：`python -m pytest -c tests/pytest.ini tests/unit tests/integration -q`（需先安装 `code/backend` 开发依赖）。
+[离线脚本](../scripts/run_offline_backend_tests.py)清除服务配置并隔离后端启动文件。向量客户端测试会绑定本机随机端口。浏览器需另装 [Playwright 与 Chromium](e2e/README.md)。
 
-数据库目标统一为MongoDB：业务端到端测试连接真实API和隔离副本集数据库，RAG测试另需可用的Vector Search环境。每个fixture创建并只清理自己的测试库；外部模型可模拟，存储、唯一约束和事务不能全部用mock代替。MongoDB测试基础尚未实现，旧数据库测试通过不代表新方案通过；详见[验收标准](../docs/testing/iteration-01-acceptance.md)。
+## 数据库回归
 
+用专用测试部署配置 `OWL_TEST_MONGODB_URI`（副本集）、`OWL_TEST_VECTOR_URI`（真实 Vector Search）和 `OWL_TEST_DATABASE_URL`（兼容 pgvector）。进入 `code/backend` 运行 `python -m pytest -q -rs --mongo --vector`。不要使用离线脚本执行此组。前两个开关会要求对应连接，旧库测试是否运行仍要看跳过原因。核对[测试夹具](../code/backend/tests/conftest.py)和 [CI 环境](../.github/workflows/ci.yml)，禁止指向业务库。

@@ -1,5 +1,7 @@
 # API client
 
+[pretest.ts](pretest.ts) 负责读写试卷与历史，[planning.ts](planning.ts) 负责偏好与安排，[lessons.ts](lessons.ts) 负责课程正文，[content.ts](content.ts) 负责题库管理，[companion.ts](companion.ts) 负责伴学和记忆操作。
+
 `curriculum.ts` 通过后端 `/api/v1/learning/curriculum` 获取课程。
 `learning.ts` 处理草稿进度、通用测验提交、前测重置、画像和 DeepSeek 分析。
 `auth.ts` 提供账号与会话接口。`demo.ts` 仅保留兼容类型导出。

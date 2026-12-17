@@ -2,7 +2,7 @@
 
 OwlOwlGo 后端使用 FastAPI、Pydantic；账号已支持 PyMongo 与 MongoDB 副本集。注册、会话替换与多键限流使用事务。学习状态、正式作答、前测历史、内容、计划、伴学和 RAG 已接入 MongoDB；RAG 使用真实 Vector Search。历史数据不会随代码自动导入，切换步骤与验收边界见[迁移运行说明](../../docs/software/mongodb-migration-runbook.md)。PostgreSQL账号仓储与建表工具已删除，JSON账号适配保留作测试与导入兼容；旧PostgreSQL账号仅支持只读导入。
 
-注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。MongoDB 启动、配置、导入和测试入口见[账号说明](../../docs/software/accounts.md)；RAG操作见[PostgreSQL RAG说明](../../docs/software/current-storage-runtime.md)。真实 MongoDB 测试需指定 `OWL_TEST_MONGODB_URI`，使用 `pytest --mongo` 可强制要求测试环境。
+注册、登录、会话查询和退出已实现。课程目录、全部前测/单元/后测的判分、幂等提交、草稿恢复和证据画像也已实现，见[完整学习链路](../../docs/software/server-unit-demo.md)。MongoDB 启动、配置、导入和测试入口见[账号说明](../../docs/software/accounts.md)；RAG操作见[MongoDB RAG 说明](../../docs/software/rag-api.md)。真实 MongoDB 测试需指定 `OWL_TEST_MONGODB_URI`，使用 `pytest --mongo` 可强制要求测试环境。
 
 采用分层结构：
 
@@ -43,7 +43,7 @@ Uvicorn 和第三方库保留原有日志配置，不写入此应用日志文件
 `OWL_LOG_MAX_BYTES`（默认 10 MiB）和 `OWL_LOG_BACKUP_COUNT`（默认 5）。
 达到大小上限后自动轮转为 `app.log.1` 等文件；日志目录已被 Git 忽略。
 当前文件轮转适用于单进程后端；多 worker 部署时应为每个进程配置独立文件或使用集中日志服务。
-Docker 中如需保留日志，可将 `OWL_LOG_FILE` 设为 `/app/local-data/logs/app.log`，使用现有持久卷。
+当前 Compose 没有为后端日志挂载持久卷。需要保留容器日志时，应单独配置挂载或日志收集。
 
 业务代码使用模块名获取 logger，避免在日志消息中加入密码、令牌或用户提交的内容：
 

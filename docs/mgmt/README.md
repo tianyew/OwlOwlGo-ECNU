@@ -1,10 +1,19 @@
-# 项目管理
+# 项目管理与交付交接
 
-- [课程保存与个性化学习闭环改造计划](learning-loop-plan.md)（规划草案）涵盖课程历史、二次确认、方向恢复和教学反馈试点。
+2026-12-17。详见[五人分工与实际贡献](iteration-01-plan.md)。下表按交付内容列出核对范围，同一用例可跨多个模块，签收结果另行登记。
 
-- [project-plan.md](project-plan.md)：课程进度、里程碑、工作项与现有风险记录。
-- [本轮按页面功能分工](iteration-01-plan.md)：实名页面负责人、按钮级任务、页面交接与数据库配套；配套[功能状态](../requirements/implementation-status.md)和[验收清单](../testing/iteration-01-acceptance.md)。
-- [沟通管理计划](communication_mgmt_plan.md)：五人职责、渠道、频率与待确认的评审流程。
-- [风险管理计划](risk_mgmt_plan.md)：原型及后续阶段风险、责任、触发条件与验收。
+| 成员 | 主要交付内容 | 对应检查与剩余证据 |
+| --- | --- | --- |
+| 管佳欣 | 账号、MongoDB、服务端判分与画像基础、RAG、[个性化课程正文](../software/generated-lessons.md)、计划说明、[伴学检索和记忆](../software/companion-memory.md)、前后端联调与系统集成 | R01、R03–R06、R08–R09，核对课程保存、模型回退、资料引用与记忆隔离，汇总真实库和浏览器结果 |
+| 钱俊 | [读写前测](../software/pretest.md)、分项诊断与应用服务器部署 | R02，核对前测恢复、部署版本和服务可用性 |
+| 郑仲佑 | 后测、学习画像、错题复习、伴学护栏文件编写与测试执行 | R06–R08，核对判分、画像及[护栏测试](../testing/week-11-test-cases.md)结果 |
+| 黄云舒 | 参与规则排课、计划保存和题库导入 | R03、R10 |
+| 周子涵 | 参与初版伴学会话与分级提示开发 | R08 |
 
-具体任务与缺陷使用 GitHub Issues/Projects 跟踪，会议讨论使用 Wiki。正式计划保存在本目录，迭代结果与经验放在 [retrospection/](../retrospection/README.md)。
+## 交付顺序
+
+1. 按[状态表](../requirements/implementation-status.md)确认本版范围，使用[回归矩阵](../testing/README.md)定位脚本。反馈问题记录版本、配置开关、预期与实际、复现步骤、脱敏证据。
+2. 对照[执行记录](../testing/verification.md)区分已执行、跳过和待验事项。真实数据库与线上服务按[部署说明](../software/deployment.md)分别验证。
+3. 按[真人任务](../../tests/owlowlgoagent_demo_user_test/README.md)观察使用困难，将问题归到功能负责人。按[复盘](../retrospection/README.md)跟踪复测结果。
+
+[学期计划](project-plan.md) · [学习闭环计划](learning-loop-plan.md) · [沟通计划](communication_mgmt_plan.md) · [风险登记](risk_mgmt_plan.md) · [历史签收表](../testing/iteration-01-acceptance.md)
