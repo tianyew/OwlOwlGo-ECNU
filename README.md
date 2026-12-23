@@ -11,7 +11,7 @@ OwlOwlGo 是面向成年汉语学习者的 Vue 3 + TypeScript 学习网页，后
 
 ## 快速开始
 
-已有 Docker Compose 时，按[部署说明](docs/software/deployment.md)准备两份环境文件，设置独立的数据库密码，在仓库根目录启动。
+已有 Docker Compose 时，按[Docker 单机部署与验收指南](docs/software/deployment.md)准备两份环境文件，设置独立的数据库密码，在仓库根目录启动。
 
 ```bash
 docker compose --env-file .env -f infrastructure/compose.yaml up -d --build
