@@ -4,7 +4,7 @@
 
 先看真实截图；下方两张表分别描述“现在点击会发生什么”和“本轮完成后应怎样”。不能用第二张表声称现有产品已经实现。
 
-![真实页面截图跳转图](../../../figures/requirements/actual/navigation.png)
+![真实页面截图跳转图](../../software/prototype/2026-11-16/navigation.png)
 
 ## 当前实测或代码核对的按钮
 
