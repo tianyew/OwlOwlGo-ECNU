@@ -1,8 +1,18 @@
 # 学习原型与交互说明
 
-按[开发指南](../../development.md)启动，用新测试账号打开首页。当前入口由 [App.vue](../../../code/frontend/src/App.vue) 按用户创建学习空间，[LearningJourney.vue](../../../code/frontend/src/features/assessment/LearningJourney.vue) 控制视图切换。下面的节点是页面状态，可从同一个网址逐步访问。
+**[查看全部 16 个页面状态](2026-11-16/README.md) · [打开页面跳转图](2026-11-16/navigation.png) · [离线查看 HTML](2026-11-16/navigation.html)**
 
-## 从学习目标到复习
+## 原型预览（2026-11-16）
+
+点击缩略图可查看原图。截图保留了早期版本的拼音前测、预设安排和示例伴学。当前版本的读写前测、课程生成和复习流程见下方流程图。
+
+| F07 选择学习方向 | F11 单元小测 | F16 学习画像 |
+| --- | --- | --- |
+| [![选择学习方向](2026-11-16/F07-directions.png)](2026-11-16/F07-directions.png) | [![单元小测区块](2026-11-16/F11-unit-quiz-detail.png)](2026-11-16/F11-unit-quiz-detail.png) | [![学习画像](2026-11-16/F16-profile.png)](2026-11-16/F16-profile.png) |
+
+## 当前交互流程
+
+按[开发指南](../../development.md)启动，用新测试账号打开首页。当前入口由 [App.vue](../../../code/frontend/src/App.vue) 按用户创建学习空间，[LearningJourney.vue](../../../code/frontend/src/features/assessment/LearningJourney.vue) 控制视图切换。下面的节点是页面状态，可从同一个网址逐步访问。
 
 ```mermaid
 flowchart TD
@@ -38,13 +48,3 @@ flowchart TD
 | [错题复习](../../../code/frontend/src/features/assessment/ReviewQueue.vue) | 从画像进入，翻页、回看原课程、返回错题 | 保留当前题位置。变式练习单独反馈，原题改对后再检查队列 |
 
 桌面用 Tab、空格和 Enter 完成选择与提交。手机可用 390 × 844 视口检查按钮换行、悬浮小鸮拖动、正文与错题页横向溢出。自动化走查见[浏览器脚本](../../../tests/e2e/test_learning_journey.py)，真人任务见[用户测试](../../../tests/owlowlgoagent_demo_user_test/README.md)。
-
-## 原型存档
-
-[原始页面清单](../../requirements/cards/screens.md) · [带标注的导航图](../../../figures/requirements/actual/navigation.png) · [可点击的本地导航](../../../figures/requirements/actual/navigation.html)
-
-下图记录早期界面位置，便于对照开发卡。旧版拼音前测、预设安排与示例伴学的截图不能充当当前读写前测、课程生成和记忆功能的验收证据。
-
-| 方向选择 | 单元作答 | 学习画像 |
-| --- | --- | --- |
-| ![方向选择原型](../../../figures/requirements/actual/F07-directions.png) | ![单元小测原型](../../../figures/requirements/actual/F11-unit-quiz.png) | ![学习画像原型](../../../figures/requirements/actual/F16-profile.png) |
